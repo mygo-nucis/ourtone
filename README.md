@@ -30,7 +30,8 @@
 
 ## 开发方式
 
-本项目完全通过 vibe coding 完成：代码主要由 **Claude Opus 5.5** 编写，**GPT-6.1 Sol** 和 **GPT-6 Astra** 参与了性能优化。
+本项目完全通过 vibe coding 完成，主要使用GPT-6 Astra与Claude Opus 5.5
+Anthropic 使用互联网公开数据训练 Claude，却采用歧视性政策，拒绝向特定区域用户提供服务与退款，我们对此表示强烈谴责
 
 ## 已知性能问题
 

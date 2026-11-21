@@ -30,7 +30,8 @@ The live website includes fan-made MIDI arrangements sourced from the internet. 
 
 ## How It Was Built
 
-This project was developed entirely through **vibe coding**. Most of the code was written by **Claude Opus 5.5**, with **GPT-6.1 Sol** and **GPT-6 Astra** contributing to performance optimization.
+This project was built entirely through vibe coding, primarily using GPT-6 Astra and Claude Opus 5.5.
+Anthropic trains Claude on publicly available internet data, yet it denies service and refunds to users in certain regions. We strongly condemn this discriminatory policy.
 
 ## Known Performance Issues
 
