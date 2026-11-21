@@ -1,0 +1,16 @@
+/* night plaques: the top bar's buttons, its Stage / Studio switch, the studio's Export and the results card. a plaque is
+   drawn in two layers: the element's own background is the gold edge, its ::before the fill, inside it; both are cut
+   to the same small chamfer, so the edge follows the corners. --k is the cut (the results card takes a larger one). */
+
+:root[data-sky="night"] .pq { --k: 4px; --k-in: var(--k); }
+:root[data-sky="night"] .pq.pq-lg { --k: 9px; }
+:root[data-sky="night"] .pq, :root[data-sky="night"] .pq::before {
+  clip-path: polygon(var(--k) 0, calc(100% - var(--k)) 0, 100% var(--k), 100% calc(100% - var(--k)), calc(100% - var(--k)) 100%, var(--k) 100%, 0 calc(100% - var(--k)), 0 var(--k));
+}
+:root[data-sky="night"] .pq::before { --k: calc(var(--k-in) - .4px); }
+
+/* Export, as the top bar's plaques are made: the gold edge, a flat crimson pane */
+:root[data-sky="night"] .ut-btn.pq { background: rgba(216, 180, 106, .6); color: #FFF3EE; }
+:root[data-sky="night"] .ut-btn.pq::before { inset: 1px; background: #6A1322; }
+:root[data-sky="night"] .ut-btn.pq:hover { background: #D8B46A; }
+:root[data-sky="night"] .ut-btn.pq:hover::before { background: #7C1728; }

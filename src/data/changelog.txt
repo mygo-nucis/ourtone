@@ -6,6 +6,14 @@
 #
 # After editing, rebuild (or deploy) for it to show on the site.
 
+2026-11-21
+- 线上版新增2首内置歌曲
+  Added 2 built-in songs to the hosted site
+
+2026-11-14
+- 界面优化
+  UI improvements
+
 2026-10-26
 - 多轨谱面支持两种生成方式
   Added two chart generation modes for Multi-Track Play

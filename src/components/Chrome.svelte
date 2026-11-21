@@ -49,8 +49,8 @@
   <a class="brand" href="#stage" onclick={(e) => { e.preventDefault(); app.go('stage'); }} aria-label="Ourtone">
     <Wordmark size={compact ? 17 : 22 * scale} night={theme.night} />
   </a>
-  <nav class="nav" aria-label="Ourtone" style="--at:{Math.max(0, ROOMS.indexOf(app.room))}">
-    <span class="thumb" aria-hidden="true"></span>
+  <nav class="nav pq" aria-label="Ourtone" style="--at:{Math.max(0, ROOMS.indexOf(app.room))}">
+    <span class="thumb pq" aria-hidden="true"></span>
     {#each ROOMS as r, i}
       <button class="item" class:on={app.room === r} aria-current={app.room === r ? 'page' : undefined} onclick={() => app.go(r)}>
         <span class="lbl" class:en={i18n.lang === 'en'}>{i18n.list('rooms')[i]}</span>
@@ -59,20 +59,20 @@
   </nav>
   {#if dense}{#await studioBar() then m}<m.default {compact} />{/await}{/if}
   <div class="tools">
-    <button class="btn imp" onclick={() => file.click()} disabled={app.importing} title={i18n.t('importHint')}>
+    <button class="btn imp pq" onclick={() => file.click()} disabled={app.importing} title={i18n.t('importHint')}>
       <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13.2V3.4M6.2 7.1 10 3.3l3.8 3.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M3.6 12.4v2.8a1.6 1.6 0 0 0 1.6 1.6h9.6a1.6 1.6 0 0 0 1.6-1.6v-2.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
       <span class="lbl">{app.importing ? i18n.t('importing') : failed ? i18n.t('importFailed') : i18n.t('importMidi')}</span>
     </button>
     <input bind:this={file} type="file" accept={MIDI_ACCEPT} hidden onchange={pick} />
     {#if !dense}
-      <button class="btn mk" onclick={() => gen.show()} title={i18n.t('genButtonHint')}>
+      <button class="btn mk pq" onclick={() => gen.show()} title={i18n.t('genButtonHint')}>
         <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.4l1.6 5.6 5.6 1.6-5.6 1.6L10 16.8l-1.6-5.6-5.6-1.6 5.6-1.6Z" fill="currentColor" /><path d="M16.2 2.2v2.8M14.8 3.6h2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
         <span class="lbl">{i18n.t('genButton')}</span>
       </button>
     {/if}
     <Menu bind:open={moreOpen} width={330} align="right" label={i18n.t('moreMenu')}>
       {#snippet trigger({ toggle })}
-        <button class="btn more" onclick={() => { doomed = false; toggle(); }} title={i18n.t('moreMenuHint')} aria-label={i18n.t('moreMenuHint')} aria-haspopup="menu">
+        <button class="btn more pq" onclick={() => { doomed = false; toggle(); }} title={i18n.t('moreMenuHint')} aria-label={i18n.t('moreMenuHint')} aria-haspopup="menu">
           <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.7" fill="currentColor" /><circle cx="10" cy="10" r="1.7" fill="currentColor" /><circle cx="15.5" cy="10" r="1.7" fill="currentColor" /></svg>
         </button>
       {/snippet}
@@ -100,7 +100,7 @@
         </p>
       {/snippet}
     </Menu>
-    <button class="btn sky" onclick={() => theme.toggle()} title={theme.night ? i18n.t('toDayHint') : i18n.t('toNightHint')}>
+    <button class="btn sky pq" onclick={() => theme.toggle()} title={theme.night ? i18n.t('toDayHint') : i18n.t('toNightHint')}>
       {#if theme.night}
         <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor" /><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 1.8v2.2M10 16v2.2M1.8 10H4M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6" /></g></svg>
       {:else}
@@ -150,15 +150,15 @@
   .item.on { color: #FFFFFF; }
   .item.on .lbl { font-weight: 900; }
   .item:focus-visible { outline: none; box-shadow: 0 0 0 3px #95CEF3; }
-  /* night: a chamfered plaque, gold-edged like the buttons; the thumb a crimson pane with its own gold edge */
-  .night .nav { border: 0; border-radius: 0; box-shadow: none; background: rgba(216, 180, 106, .5); isolation: isolate; clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
-  .night .nav::before { content: ''; position: absolute; inset: 1px; z-index: -1; background: #0E0C11; clip-path: polygon(7.6px 0, calc(100% - 7.6px) 0, 100% 7.6px, 100% calc(100% - 7.6px), calc(100% - 7.6px) 100%, 7.6px 100%, 0 calc(100% - 7.6px), 0 7.6px); }
+  /* night: a square plaque, gold-edged like the buttons; the thumb a flat crimson pane with its own gold edge */
+  .night .nav { border: 0; border-radius: 0; box-shadow: none; background: rgba(216, 180, 106, .5); isolation: isolate; }
+  .night .nav::before { content: ''; position: absolute; inset: 1px; z-index: -1; background: #0E0C11; }
   .night .thumb {
     border-radius: 0; box-shadow: none; background: #D8B46A;
-    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+
     transition: transform .55s cubic-bezier(.65, 0, .35, 1);
   }
-  .night .thumb::before { content: ''; position: absolute; inset: 1px; background: linear-gradient(#6E1422, #3A0F18); clip-path: polygon(5.6px 0, calc(100% - 5.6px) 0, 100% 5.6px, 100% calc(100% - 5.6px), calc(100% - 5.6px) 100%, 5.6px 100%, 0 calc(100% - 5.6px), 0 5.6px); }
+  .night .thumb::before { content: ''; position: absolute; inset: 1px; background: #6A1322; }
   .night .item { border-radius: 0; color: var(--muted); }
   .night .item:hover { color: var(--ink); }
   .night .item.on { color: #FFF3EE; }
@@ -170,7 +170,7 @@
   /* in the studio by night the switch steps back from the work: a fainter edge, a deeper pane, softer type */
   .dense.night .nav { background: rgba(216, 180, 106, .26); }
   .dense.night .thumb { background: rgba(216, 180, 106, .5); }
-  .dense.night .thumb::before { background: linear-gradient(#4A111B, #2A0C13); }
+  .dense.night .thumb::before { background: #3E0F19; }
   .dense.night .item.on { color: #E4D3CC; }
   @media (prefers-reduced-motion: reduce) { .thumb, .night .thumb { transition: none; } }
 
@@ -206,16 +206,16 @@
   .btn.sky .ic { color: #FBE38A; }
   .btn:focus-visible { outline: none; box-shadow: 2px 3px 0 rgba(28, 32, 48, .16), 0 0 0 3px #95CEF3; }
 
-  /* night: chamfered plaques with a gold edge (a gold layer, the dark fill clipped 1px inside it) */
+  /* night: square plaques with a gold edge (a gold layer, the dark fill clipped 1px inside it) */
   .night .btn {
     isolation: isolate; border: 0; border-radius: 0; box-shadow: none; color: #EDE6E1; background: rgba(216, 180, 106, .5);
     font: 700 calc(13.5px * var(--cs))/1 var(--f-serif); letter-spacing: .12em;
-    clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px);
+
     transition: background .25s, color .25s;
   }
   .night .btn::before {
     content: ''; position: absolute; inset: 1px; z-index: -1; background: #0E0C11;
-    clip-path: polygon(7.6px 0, calc(100% - 7.6px) 0, 100% 7.6px, 100% calc(100% - 7.6px), calc(100% - 7.6px) 100%, 7.6px 100%, 0 calc(100% - 7.6px), 0 7.6px);
+
     transition: background .25s;
   }
   .night .btn .ic { color: #D8B46A; }

@@ -1,5 +1,6 @@
 import './styles/base.css';
 import './styles/studio.css';
+import './styles/plaque.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { app } from './lib/state/app.svelte';

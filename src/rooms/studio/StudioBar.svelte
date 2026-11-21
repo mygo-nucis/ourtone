@@ -303,9 +303,9 @@
   <Menu bind:open={expOpen} width={280} align="right" label={i18n.t('export')}>
     {#snippet trigger({ toggle })}
       {#if compact}
-        <button class="ut-btn primary icon cexp" onclick={toggle} disabled={!song} aria-haspopup="menu" aria-label={i18n.t('export')} title={expLabel}><Icon name="export" size={17} sw={2} /></button>
+        <button class="ut-btn primary icon cexp pq" onclick={toggle} disabled={!song} aria-haspopup="menu" aria-label={i18n.t('export')} title={expLabel}><Icon name="export" size={17} sw={2} /></button>
       {:else}
-        <button class="ut-btn primary lg exp" class:busy={!!exporter.busy} onclick={toggle} disabled={!song} aria-haspopup="menu">
+        <button class="ut-btn primary lg exp pq" class:busy={!!exporter.busy} onclick={toggle} disabled={!song} aria-haspopup="menu">
           {#if exporter.busy}<span class="prog" style="transform:scaleX({exporter.progress})" aria-hidden="true"></span>{/if}
           <span class="lbl">{expLabel}</span>
         </button>

@@ -15,6 +15,8 @@
   import SpeedControl from './SpeedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
   import Seg from '../../components/ui/Seg.svelte';
+  import PlayResults, { type Run } from './PlayResults.svelte';
+  import { fade } from 'svelte/transition';
   import { playopts } from './playopts.svelte';
   import { HIT_SOUNDS } from '../../lib/audio/hitsounds';
   import { partColor, mixHex } from '../../lib/art/palette';
@@ -200,14 +202,17 @@
      the song's opening notes waiting at the start */
   interface Ending { at: number; t: number; perfect: number; good: number; miss: number }
   let ended: Ending | null = null;
+  /** the run as the results card shows it (null: no card), and the longest combo so far */
+  let fin = $state<Run | null>(null);
+  let best = 0, finX = $state(0);
   const swept = new Uint8Array(LANES);
-  function finish() { ended = { at: performance.now(), t: song.duration + 1.2, perfect: tally.perfect, good: tally.good, miss: tally.miss }; swept.fill(0); }
+  function finish() { ended = { at: performance.now(), t: song.duration + 1.2, perfect: tally.perfect, good: tally.good, miss: tally.miss }; swept.fill(0); fin = { perfect: tally.perfect, good: tally.good, miss: tally.miss, combo: best }; finX = proj(G.lx0 + G.lw * LANES / 2, hitNow).x; }
   /** the results go (fading) and play mode waits at the start, paused; the next press or tap plays */
   let leaving: { at: number; e: Ending } | null = null;
   function dismiss() {
     if (!ended) return;
     leaving = { at: performance.now(), e: ended };
-    ended = null; tally.perfect = tally.good = tally.miss = 0; combo = 0;
+    ended = null; fin = null; tally.perfect = tally.good = tally.miss = 0; combo = 0; best = 0;
   }
 
   let next = 0;
@@ -285,8 +290,9 @@
       } : undefined
     };
   }
-  function burst(lane: number, big: boolean) {
-    const ms = performance.now(), p = proj(laneX(lane), hitNow), n = big ? 12 : 7, k = clamp(p.k * G.S, .6, 1.2);
+  /** a ring where the note was struck, and (a Perfect, or the closing sweep) petals thrown up from it; a Good rings only */
+  function burst(lane: number, big: boolean, petals = big) {
+    const ms = performance.now(), p = proj(laneX(lane), hitNow), n = !petals ? 0 : big ? 12 : 7, k = clamp(p.k * G.S, .6, 1.2);
     rings.push({ lane, at: ms, big });
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.random() - .5) * 2.3, v = (110 + Math.random() * 190) * k;
@@ -316,7 +322,7 @@
         if (playopts.hitSound && !hitSoundOff()) transport.hitSound(playopts.hitSound, playopts.hitVol);
         judge = { k: bestD <= PERFECT ? 'perfect' : 'good', at: performance.now() };
         tally[judge.k]++;
-        combo++; comboAt = performance.now();
+        combo++; if (combo > best) best = combo; comboAt = performance.now();
         flash[lane] = 1;
         if (n.long && !isDrum(n) && down[lane]) holding[lane] = bestI;
         burst(lane, judge.k === 'perfect');
@@ -336,7 +342,7 @@
     const n = notes[i], lane = n.lane;
     judged[i] = 1; hitAt[i] = performance.now();
     judge = { k: 'perfect', at: performance.now() }; tally.perfect++;
-    combo++; comboAt = performance.now();
+    combo++; if (combo > best) best = combo; comboAt = performance.now();
     down[lane] = true; flash[lane] = 1;
     const long = n.long && !isDrum(n);
     if (long) holding[lane] = i;
@@ -350,7 +356,7 @@
   function holdEnd(lane: number, k: 'perfect' | 'good') {
     holding[lane] = -1;
     judge = { k, at: performance.now() }; tally[k]++;
-    combo++; comboAt = performance.now();
+    combo++; if (combo > best) best = combo; comboAt = performance.now();
     flash[lane] = 1;
     burst(lane, k === 'perfect');
   }
@@ -886,38 +892,8 @@
       }
       ctx.restore();
     }
-    // the end: a word, the count, then how to go again
+    // the end: what the run came to stands in the page (PlayResults), not on this layer
     if (E && m >= 1) {
-      const out = ended ? 1 : 1 - (ms - leaving!.at) / 240;
-      const e = ms - E.at, a1 = smooth(seg(e, 450, 950)), a2 = smooth(seg(e, 800, 1300)), a3 = smooth(seg(e, 1400, 1900)) * (.7 + .3 * Math.sin(ms / 420));
-      const c = proj(G.lx0 + G.lw * LANES / 2, G.top + (hitNow - G.top) * .5), rise = 10 * big * (1 - a1);
-      const count = `${i18n.t('judgePerfect')} ${E.perfect}   ${i18n.t('judgeGood')} ${E.good}   ${i18n.t('judgeMiss')} ${E.miss}`;
-      const again = coarse ? i18n.t('playAgainTouch') : i18n.t('playAgain');
-      ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (nt) {
-        ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 12;
-        ctx.globalAlpha = hm * out * a1; ctx.font = `italic 600 ${40 * big}px ${F.gar}`; ctx.fillStyle = '#F1DDA8';
-        const word = i18n.t('playEnd'), y = c.y - 36 * big + rise, tw = ctx.measureText(word).width / 2 + 18 * big;
-        ctx.fillText(word, c.x, y);
-        ctx.shadowBlur = 0; ctx.fillStyle = 'rgba(216,180,106,.8)';
-        for (const sx of [-1, 1]) { const lx = c.x + sx * tw; ctx.beginPath(); ctx.moveTo(lx, y - 4 * big); ctx.lineTo(lx + 3 * big, y); ctx.lineTo(lx, y + 4 * big); ctx.lineTo(lx - 3 * big, y); ctx.closePath(); ctx.fill(); }
-        ctx.shadowBlur = 10;
-        ctx.globalAlpha = hm * out * a2; ctx.font = `600 ${17 * big}px ${F.gar}`; ctx.fillStyle = '#EDE6E1'; ctx.fillText(count, c.x, c.y + 8 * big);
-        ctx.globalAlpha = hm * out * a3; ctx.font = `italic 600 ${19 * big}px ${F.gar}`; ctx.fillStyle = 'rgba(237,230,225,.85)'; ctx.fillText(again, c.x, c.y + 50 * big);
-      } else {
-        ctx.lineJoin = 'round'; ctx.strokeStyle = '#FFFFFF';
-        ctx.save(); ctx.globalAlpha = hm * out * a1; ctx.translate(c.x, c.y - 36 * big + rise); ctx.rotate(-.04);
-        ctx.font = `italic 900 ${34 * big}px ${F.disp}`; stretch(ctx);
-        const word = i18n.t('playEnd').toUpperCase();
-        ctx.lineWidth = 9 * big; ctx.fillStyle = 'rgba(28,32,48,.16)'; ctx.fillText(word, 3, 4);
-        ctx.strokeText(word, 0, 0); ctx.fillStyle = pal.accent; ctx.fillText(word, 0, 0);
-        ctx.restore();
-        ctx.globalAlpha = hm * out * a2; ctx.font = `800 ${14 * big}px ${F.sans}`; ctx.letterSpacing = '1px';
-        ctx.lineWidth = 6 * big; ctx.strokeText(count, c.x, c.y + 8 * big); ctx.fillStyle = '#1C2030'; ctx.fillText(count, c.x, c.y + 8 * big);
-        ctx.globalAlpha = hm * out * a3; ctx.font = `900 ${15 * big}px ${F.sans}`; ctx.letterSpacing = '3px';
-        ctx.lineWidth = 7 * big; ctx.strokeText(again, c.x, c.y + 50 * big); ctx.fillStyle = '#1C2030'; ctx.fillText(again, c.x, c.y + 50 * big);
-      }
-      ctx.restore();
     } else if (!transport.playing && m >= 1) {
       // waiting to start (coming in after the results have gone)
       const fi = leaving ? smooth(seg(ms - leaving.at, 180, 480)) : 1;
@@ -1145,7 +1121,7 @@
       }
       if (ended && m >= 1 && dir >= 0) {
         const e = ms - ended.at;
-        for (let l = 0; l < LANES; l++) if (!swept[l] && e >= 70 * l) { swept[l] = 1; flash[l] = 1; burst(l, false); }
+        for (let l = 0; l < LANES; l++) if (!swept[l] && e >= 70 * l) { swept[l] = 1; flash[l] = 1; burst(l, false, true); }
       }
       if (dur > 0) fillEl.style.transform = `scaleX(${clamp(seen / dur, 0, 1)})`;
       if (Math.floor(seen) !== sec) sec = Math.floor(seen);
@@ -1234,6 +1210,13 @@
   <canvas bind:this={cv} style="width:{G.PWc}px;height:{G.PHc}px"></canvas>
 </div>
 <canvas class="over" bind:this={ov} style="width:{L.W}px;height:{L.H}px" aria-hidden="true"></canvas>
+{#if fin}
+  <div out:fade={{ duration: 220 }}>
+    <PlayResults run={fin} title={i18n.pick(song.data.title)} who={PS.map(p => i18n.pick(p.data.name)).join(' + ') + ' · ' + i18n.pick(song.data.artist)} {night} compact={L.compact}
+      x={finX} y={L.H * (L.compact ? .46 : .42)} again={coarse ? i18n.t('playAgainTouch') : i18n.t('playAgain')}
+      h={L.H} top={L.compact ? 48 : 80} />
+  </div>
+{/if}
 <div class="input" bind:this={inputEl} role="application" aria-label={i18n.t('playMode')} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pup} oncontextmenu={(e) => e.preventDefault()}></div>
 <div class="hud" class:night class:compact={L.compact} bind:this={hud} style="--x:{L.compact ? L.safe.l + 22 : 58}px;--y:{L.compact ? 62 : 96}px">
   <div class="who">
