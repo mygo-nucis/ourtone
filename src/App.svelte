@@ -92,7 +92,7 @@
   @keyframes arr { 0%, 20% { opacity: 1; } 32%, 84% { opacity: 0; } 96%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .rotate .phone, .rotate .arr { animation: none; } }
   .rotate .t { margin: 12px 0 0; font: 900 24px/1.3 var(--f-title); }
-  .rotate .s { margin: 0; font: 500 14px/1.5 var(--f-sans); color: var(--muted); }
+  .rotate .s { max-width: 300px; margin: 0; font: 500 14px/1.5 var(--f-sans); color: var(--muted); }
   .rotate .full {
     display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 11px 20px;
     font: 700 15px/1 var(--f-sans); letter-spacing: .04em; color: #FFFFFF; background: var(--accent); border-radius: 999px;

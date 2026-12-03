@@ -8,6 +8,7 @@
   import { gen } from '../lib/gen/panel.svelte';
   import Menu from './ui/Menu.svelte';
   import Changelog from './Changelog.svelte';
+  import MidiAuthors from './MidiAuthors.svelte';
   import Icon from './ui/Icon.svelte';
   import { makeBackup, readBackup, restoreBackup, resetAll } from '../lib/state/backup';
   import { deliver } from '../lib/project/export';
@@ -18,6 +19,8 @@
   let { compact = false, scale = 1, dense = false }: { compact?: boolean; scale?: number; dense?: boolean } = $props();
   const ROOMS: Room[] = ['stage', 'studio'];
   let file: HTMLInputElement;
+  let moreButton: HTMLButtonElement;
+  let midiAuthors = $state<HTMLDialogElement>();
   let failed = $state(false);
 
   /* the viewer's data: a backup, a restore, a fresh start */
@@ -72,7 +75,7 @@
     {/if}
     <Menu bind:open={moreOpen} width={330} align="right" label={i18n.t('moreMenu')}>
       {#snippet trigger({ toggle })}
-        <button class="btn more pq" onclick={() => { doomed = false; toggle(); }} title={i18n.t('moreMenuHint')} aria-label={i18n.t('moreMenuHint')} aria-haspopup="menu">
+        <button class="btn more pq" bind:this={moreButton} onclick={() => { doomed = false; toggle(); }} title={i18n.t('moreMenuHint')} aria-label={i18n.t('moreMenuHint')} aria-haspopup="menu">
           <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="4.5" cy="10" r="1.7" fill="currentColor" /><circle cx="10" cy="10" r="1.7" fill="currentColor" /><circle cx="15.5" cy="10" r="1.7" fill="currentColor" /></svg>
         </button>
       {/snippet}
@@ -94,8 +97,8 @@
         <div class="mh">{i18n.t('about')}</div>
         <button class="mi" role="menuitem" onclick={() => { close(); logOpen = true; }}><Icon name="note" size={17} sw={1.8} /><span class="st"><span class="t1">{i18n.t('changelog')}</span><span class="t2">{i18n.t('changelogSub')}</span></span></button>
         <p class="about">
-          <span>{i18n.t('creditMidi')} <a class="lk" href="https://www.midishow.com" target="_blank" rel="noopener noreferrer">midishow.com</a></span>
-          <a class="lk" href="https://space.bilibili.com/3546706954160228" target="_blank" rel="noopener noreferrer">{i18n.t('homepage')} · Bilibili ↗</a>
+          <span>{i18n.t('creditMidi')} <a class="lk" href="https://www.midishow.com" target="_blank" rel="noopener noreferrer">midishow.com</a> <button class="lk" aria-haspopup="dialog" onclick={() => { close(); midiAuthors?.showModal(); }}>{i18n.t('midiAuthors')}</button></span>
+          <a class="lk" href="https://space.bilibili.com/3546706954160228" target="_blank" rel="noopener noreferrer">{i18n.t('homepage')} · 迷途胡桃夹 · Bilibili ↗</a>
           <a class="lk" href="https://github.com/mygo-nucis/ourtone" target="_blank" rel="noopener noreferrer">{i18n.t('sourceCode')} · GitHub ↗</a>
         </p>
       {/snippet}
@@ -111,6 +114,7 @@
   </div>
 </header>
 <Changelog bind:open={logOpen} />
+<MidiAuthors bind:dialog={midiAuthors} onclose={() => moreButton.focus()} />
 
 <style>
   /* picking parts for multi-track play dims the whole page but the windows: the bar too, and a click on it only ends
