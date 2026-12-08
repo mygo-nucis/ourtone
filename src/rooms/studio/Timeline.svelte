@@ -10,7 +10,7 @@
   import { theme } from '../../lib/state/theme.svelte';
   import { fonts } from '../../lib/state/fonts.svelte';
   import { drawRows, drawRuler, barEvery, type RowsState } from './draw-arrange';
-  import type { ArrangeView } from './arrange.svelte';
+  import type { ArrangeView } from './arrange-view.svelte';
 
   /* the arrange timeline: a ruler over one lane per part.
      ruler: the upper half moves the cursor (click or drag), the lower half selects a stretch of the whole song.
