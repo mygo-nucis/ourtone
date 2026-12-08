@@ -3,7 +3,8 @@
   import { cubicOut } from 'svelte/easing';
   import { layoutStage, MAXVIS } from './layout';
   import { Jam } from './jam.svelte';
-  import { keys } from './keys.svelte';
+  import { keysFor } from './keys.svelte';
+  import { isWidePlay } from './lanes';
   import PlayMode from './PlayMode.svelte';
   import { prewarm } from './warp';
   // play mode's WebGL context is made while the stage is idle, so opening play mode does not wait for it
@@ -26,6 +27,8 @@
   import { transport } from '../../lib/audio/transport.svelte';
   import { engine } from '../../lib/audio/engine';
   import { F } from '../../lib/art/type';
+
+  let { onFocusPlay }: { onFocusPlay: (active: boolean) => void } = $props();
 
   let vw = $state(1440), vh = $state(900);
   /* the safe-area insets at the sides (an iPhone's notch or Dynamic Island, held sideways), read off a probe that is
@@ -64,6 +67,11 @@
   /* play mode: the window tips back into a lane highway over the stage (PlayMode.svelte); several parts at once tip back
      the lead part's window (the melody, the bass, another part, the drums: the first of them picked) */
   let playing = $state<{ parts: number[]; lead: number } | null>(null);
+  const focusPlay = $derived(!!playing && isWidePlay(playopts.laneCount));
+  $effect(() => {
+    onFocusPlay(focusPlay);
+    return () => onFocusPlay(false);
+  });
   function pick(part: number) { playing = { parts: [part], lead: part }; }
 
   /* multi-track: the button dims the stage but its windows; a click on a window picks it (it rises) or lets it go, a
@@ -124,7 +132,7 @@
       return;
     }
     // a play key on the stage goes straight into play mode with the melody
-    if (keys.lane(e.code) >= 0 && song) {
+    if (keysFor(playopts.laneCount).lane(e.code) >= 0 && song) {
       e.preventDefault();
       const m = song.parts.findIndex(p => p.data.role === 'melody' && !p.audio);
       pick(m >= 0 ? m : playable[0] ?? 0);
@@ -174,57 +182,61 @@
   <div class="probe" bind:this={probe}></div>
   <!-- the song titles themselves take clicks, so the wheel is heard on the whole stage: over the titles or their zone -->
   <div class="stage" style="width:{L.W}px;height:{L.H}px;transform:scale({L.s})" onwheel={overSelector}>
-    <StageArt {L} />
-    {#if song}
-      <Windows {L} {song} {jam} {span} away={playing?.lead ?? null} {picking} {picked} onpick={(p) => (picking ? toggle(p) : pick(p))} />
-    {/if}
-    <div class="zone" style="left:{zone.x}px;top:{zone.y}px;width:{zone.w}px;height:{zone.h}px" onpointerdown={ondown} onpointermove={onmove} onpointerup={() => (swiping = false)} onpointercancel={() => (swiping = false)} role="presentation"></div>
-    {#if theme.night}
-      <NightLens {L} quiet={picking} library={app.library} pos={pos.current} index={app.index} onopen={(i) => app.open(i)} ondelete={(id) => app.remove(id)} onlist={() => (listing = true)} />
-    {:else}
-      <DayWheel {L} quiet={picking} library={app.library} pos={pos.current} index={app.index} onopen={(i) => app.open(i)} ondelete={(id) => app.remove(id)} onlist={() => (listing = true)} />
-    {/if}
-    {#if L.hint && !picking}
-      <svg class="hint" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}" aria-hidden="true">
-        <text x={L.hint.x} y={L.hint.y} font-family={F.sans} font-size={L.hint.size} font-weight="500" fill={theme.pal.muted} letter-spacing="1">{coarse ? i18n.t('hintTouch') : i18n.t('hintKeys')}</text>
-      </svg>
-    {/if}
-    <StageTransport {L} onplay={playToggle} quiet={!!playing} />
-    {#if picking}
-      <div class="dim" class:night={theme.night} transition:fade={{ duration: 220 }} onclick={() => (picking = false)} role="presentation"></div>
-      {#if L.hint}
-        <svg class="hint top" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}" aria-hidden="true" transition:fade={{ duration: 220 }}>
-          {#each i18n.list(coarse ? 'multiHintTouch' : 'multiHint') as line, i}
-            <text x={L.hint.x} y={L.hint.y + i * L.hint.size * 1.8} font-family={F.sans} font-size={L.hint.size} font-weight="700" fill={theme.pal.ink} letter-spacing="1">{line}</text>
-          {/each}
+    <div class="backdrop" class:focusPlay inert={!!playing}>
+      <StageArt {L} />
+      {#if song}
+        <Windows {L} {song} {jam} {span} away={playing?.lead ?? null} {picking} {picked} onpick={(p) => (picking ? toggle(p) : pick(p))} />
+      {/if}
+      <div class="zone" style="left:{zone.x}px;top:{zone.y}px;width:{zone.w}px;height:{zone.h}px" onpointerdown={ondown} onpointermove={onmove} onpointerup={() => (swiping = false)} onpointercancel={() => (swiping = false)} role="presentation"></div>
+      {#if theme.night}
+        <NightLens {L} quiet={picking} library={app.library} pos={pos.current} index={app.index} onopen={(i) => app.open(i)} ondelete={(id) => app.remove(id)} onlist={() => (listing = true)} />
+      {:else}
+        <DayWheel {L} quiet={picking} library={app.library} pos={pos.current} index={app.index} onopen={(i) => app.open(i)} ondelete={(id) => app.remove(id)} onlist={() => (listing = true)} />
+      {/if}
+      {#if L.hint && !picking}
+        <svg class="hint" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}" aria-hidden="true">
+          <text x={L.hint.x} y={L.hint.y} font-family={F.sans} font-size={L.hint.size} font-weight="500" fill={theme.pal.muted} letter-spacing="1">{coarse ? i18n.t('hintTouch') : i18n.t('hintKeys')}</text>
         </svg>
       {/if}
-    {/if}
-    <MultiDoor {L} {picking} count={picked.size} onclick={onmulti} />
-    {#if picking}
-      <!-- how the picked parts share the lanes: by the Multi-Track button, under it (a phone's has no room below: over it) -->
-      {@const at = L.compact ? { x: L.multi.x + 2, y: L.multi.y - 50 } : { x: L.multi.x + 2, y: L.multi.y + L.multi.h + 14 }}
-      <button class="split" class:night={theme.night} class:compact={L.compact} role="checkbox" aria-checked={playopts.split} title={i18n.t('multiSplitHint')}
-        style="left:{at.x}px;top:{at.y}px" onclick={() => playopts.setSplit(!playopts.split)} transition:fade={{ duration: 220 }}>
-        <span class="box" class:on={playopts.split}>
-          {#if playopts.split}<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M1.8 6.3 4.8 9.2 10.3 2.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
-        </span>{i18n.t('multiSplit')}
-      </button>
-    {/if}
-    <svg class="hint" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}"><SpeedControl {L} /></svg>
-    {#if L.tag && extra > 0}
-      {#if L.compact}
-        <button class="badge" class:night={theme.night} class:over={picking} style="left:{L.tag.x}px;top:{L.tag.y}px" onclick={() => (app.allParts = !app.allParts)} aria-label={app.allParts ? i18n.t('fewerPartsTag') : i18n.t('morePartsTag', { n: extra })}>
-          {app.allParts ? '−' : `+${extra}`}
-        </button>
-      {:else}
-        <button class="tag" class:night={theme.night} class:over={picking} style="left:{L.tag.x}px;top:{L.tag.y}px" onclick={() => (app.allParts = !app.allParts)}>
-          {app.allParts ? i18n.t('fewerPartsTag') : i18n.t('morePartsTag', { n: extra })}
+      <StageTransport {L} onplay={playToggle} quiet={!!playing} />
+      {#if picking}
+        <div class="dim" class:night={theme.night} transition:fade={{ duration: 220 }} onclick={() => (picking = false)} role="presentation"></div>
+        {#if L.hint}
+          <svg class="hint top" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}" aria-hidden="true" transition:fade={{ duration: 220 }}>
+            {#each i18n.list(coarse ? 'multiHintTouch' : 'multiHint') as line, i}
+              <text x={L.hint.x} y={L.hint.y + i * L.hint.size * 1.8} font-family={F.sans} font-size={L.hint.size} font-weight="700" fill={theme.pal.ink} letter-spacing="1">{line}</text>
+            {/each}
+          </svg>
+        {/if}
+      {/if}
+      <MultiDoor {L} {picking} count={picked.size} onclick={onmulti} />
+      {#if picking}
+        <!-- how the picked parts share the lanes: by the Multi-Track button, under it (a phone's has no room below: over it) -->
+        {@const at = L.compact ? { x: L.multi.x + 2, y: L.multi.y - 50 } : { x: L.multi.x + 2, y: L.multi.y + L.multi.h + 14 }}
+        <button class="split" class:night={theme.night} class:compact={L.compact} role="checkbox" aria-checked={playopts.split} title={i18n.t('multiSplitHint')}
+          style="left:{at.x}px;top:{at.y}px" onclick={() => playopts.setSplit(!playopts.split)} transition:fade={{ duration: 220 }}>
+          <span class="box" class:on={playopts.split}>
+            {#if playopts.split}<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M1.8 6.3 4.8 9.2 10.3 2.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
+          </span>{i18n.t('multiSplit')}
         </button>
       {/if}
-    {/if}
+      <svg class="hint" width={L.W} height={L.H} viewBox="0 0 {L.W} {L.H}"><SpeedControl {L} /></svg>
+      {#if L.tag && extra > 0}
+        {#if L.compact}
+          <button class="badge" class:night={theme.night} class:over={picking} style="left:{L.tag.x}px;top:{L.tag.y}px" onclick={() => (app.allParts = !app.allParts)} aria-label={app.allParts ? i18n.t('fewerPartsTag') : i18n.t('morePartsTag', { n: extra })}>
+            {app.allParts ? '−' : `+${extra}`}
+          </button>
+        {:else}
+          <button class="tag" class:night={theme.night} class:over={picking} style="left:{L.tag.x}px;top:{L.tag.y}px" onclick={() => (app.allParts = !app.allParts)}>
+            {app.allParts ? i18n.t('fewerPartsTag') : i18n.t('morePartsTag', { n: extra })}
+          </button>
+        {/if}
+      {/if}
+    </div>
     {#if playing && song}
-      <PlayMode {L} {song} parts={playing.parts} lead={playing.lead} onexit={() => (playing = null)} />
+      {#key playopts.laneCount}
+        <PlayMode {L} {song} parts={playing.parts} lead={playing.lead} laneCount={playopts.laneCount} onexit={() => (playing = null)} />
+      {/key}
     {/if}
     {#if listing}
       <SongList {L} library={app.library} index={app.index} onpick={pickFromList} onclose={() => (listing = false)} />
@@ -237,6 +249,8 @@
   /* the stage is played, not read: a long press (holding a note, on a phone) selects nothing and opens no callout */
   .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .zone { position: absolute; touch-action: none; }
+  .backdrop { transition: opacity .25s ease; }
+  .backdrop.focusPlay { opacity: 0; }
   .probe { position: absolute; width: 0; height: 1px; visibility: hidden; pointer-events: none; padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
   .hint { position: absolute; left: 0; top: 0; pointer-events: none; }
   /* picking parts: the stage dims under its windows (as play mode's scrim, lighter), and the button, the hint and the

@@ -34,10 +34,22 @@ const CJK = /[⺀-鿿　-〿＀-￯]/;
 export const tw = (s: string, size: number, ls = 0) => { let w = 0; const cs = [...s]; for (const ch of cs) w += CJK.test(ch) ? size : ch === ' ' ? size * .3 : size * .6; return w + ls * cs.length; };
 
 let mctx: CanvasRenderingContext2D | null = null;
+function measuringContext(font: string) {
+  if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+  if (mctx) mctx.font = font;
+  return mctx;
+}
 /** exact advance width with the loaded web fonts */
 export function measure(text: string, font: string, letterSpacing = 0) {
-  if (!mctx) mctx = document.createElement('canvas').getContext('2d');
-  if (!mctx) return tw(text, 16);
-  mctx.font = font;
-  return mctx.measureText(text).width + letterSpacing * [...text].length;
+  const ctx = measuringContext(font);
+  return ctx ? ctx.measureText(text).width + letterSpacing * [...text].length : tw(text, 16);
+}
+
+/** 实际字形边界以水平居中、字母基线为参考。 */
+export function measureInk(text: string, font: string) {
+  const ctx = measuringContext(font);
+  if (!ctx) return null;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  return ctx.measureText(text);
 }

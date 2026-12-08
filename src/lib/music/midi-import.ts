@@ -2,6 +2,7 @@ import { Midi } from '@tonejs/midi';
 import type { PartData, Role, SongData, Mode } from './types';
 import { PRESETS } from '../audio/presets';
 import { ROLE_NAME, TAGS } from './parts';
+import { handFromName } from './hand-label';
 
 /* a MIDI file becomes a song: one part per track that has notes, sounds chosen from the General MIDI program,
    roles guessed from programs and registers, key found by pitch-class profile */
@@ -137,7 +138,8 @@ export function midiToSong(buf: ArrayBuffer, fileName: string): SongData {
     const pid = presetFor(r.program, r.drums), pr = PRESETS[pid];
     const nice = r.name && !/^(track|staff|untitled)\s*\d*$/i.test(r.name) && /^[\x20-\x7e -ɏ　-鿿＀-￯]+$/.test(r.name) ? r.name.slice(0, 18) : '';
     const name = role === 'other' ? (nice ? { zh: nice, en: nice } : pr.name) : ROLE_NAME[role];
-    return { id: 'p' + k, role, name, inst: pr.name, tag: role === 'other' ? { day: pr.name.en.split(/[ ·]/)[0].toUpperCase().slice(0, 10), night: TAGS.other.night } : TAGS[role], icon: role === 'melody' && pr.icon === 'piano' ? 'mic' : pr.icon, preset: pid, color, notes: r.notes };
+    const hand = r.drums ? undefined : handFromName(r.name);
+    return { id: 'p' + k, role, name, inst: pr.name, tag: role === 'other' ? { day: pr.name.en.split(/[ ·]/)[0].toUpperCase().slice(0, 10), night: TAGS.other.night } : TAGS[role], icon: role === 'melody' && pr.icon === 'piano' ? 'mic' : pr.icon, preset: pid, color, notes: r.notes, ...(hand && { hand }) };
   });
 
   const hist = new Array(12).fill(0);
