@@ -2,10 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import type { StageLayout, Win } from './layout';
   import type { Song } from '../../lib/music/song';
-  import { buildCharts, type ChartNote } from './chart';
-  import { DEFAULT_LANE_COUNT, isLaneCount, isWidePlay, LANE_COUNTS, type LaneCount } from './lanes';
-  import { highwayLayout, laneCenter, lanePosition } from './highway-layout';
-  import { supportsHandSeparation } from './hands';
+  import { buildCharts, LANES, type ChartNote } from './chart';
   import { buildRange, rangeAt } from './range';
   import { paintWindow, shapeD } from './windowArt';
   import { getWarp, type Warp } from './warp';
@@ -13,7 +10,7 @@
   import { playPerf, probeChoice, type Probe } from './playPerf';
   import { pictureClock, pacedPictureClock } from './pictureClock';
   import { speed, spanAt } from './speed.svelte';
-  import { keysFor, keyLabel } from './keys.svelte';
+  import { keys, keyLabel } from './keys.svelte';
   import PartChip from '../../components/ui/PartChip.svelte';
   import SpeedControl from './SpeedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
@@ -29,29 +26,25 @@
   import { theme } from '../../lib/state/theme.svelte';
   import { i18n } from '../../lib/i18n/index.svelte';
   import { fonts } from '../../lib/state/fonts.svelte';
-  import { F, measureInk } from '../../lib/art/type';
+  import { F } from '../../lib/art/type';
   import { clamp, smooth, fmtTime } from '../../lib/util';
 
   /* play mode. the chosen window lifts off the stage, tips back in 3D and becomes the floor of a lane highway: the
-     same glass, now seen in perspective, with its notes gliding into the selected lanes. the stage stays behind
+     same glass, now seen in perspective, with its notes gliding into six lanes (S D F · J K L). the stage stays behind
      it, dimmed. a hit sounds the written notes exactly (and, with key sounds on, a hit sound of its own: hitsounds.ts); a press with nothing to hit is a soft tap. long notes are held:
      the head stays on the line while the tail runs into it, and its end is judged too. light judgements and a combo count. Escape, the back
      button or a click off the highway lays the window back in its place.
-     several parts can be played at once (multi-track): their notes share the highway (all lanes each, or a band of
+     several parts can be played at once (multi-track): their notes share the highway (all six lanes each, or a band of
      lanes each: chart.ts) and wear their parts' colours; the window that tips back is the lead part's, the others' notes join it */
-  let { L, song, parts, lead, laneCount, onexit }: { L: StageLayout; song: Song; parts: number[]; lead: number; laneCount: LaneCount; onexit: () => void } = $props();
+  let { L, song, parts, lead, onexit }: { L: StageLayout; song: Song; parts: number[]; lead: number; onexit: () => void } = $props();
 
-  // A change of lane count starts a fresh PlayMode instance with matching buffers and inputs.
-  const lanes = untrack(() => laneCount), handWidth = lanes / 2;
-  const keys = keysFor(lanes), wide = isWidePlay(lanes);
   const P = untrack(() => song.parts[lead]);
   const PS = untrack(() => parts.map(i => song.parts[i]));
   const multi = PS.length > 1;
-  const canSeparateHands = supportsHandSeparation(PS);
   /** at most this many keys at once: two thumbs on a touch screen */
-  const most = Math.min(lanes, typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 2 : 3);
-  const makeChart = () => buildCharts(PS, most, playopts.simplify, playopts.split, { laneCount: lanes, separateHands: playopts.separateHands });
-  let chart = untrack(makeChart);
+  const most = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 2 : 3;
+  // (a let: turning arpeggio simplification on or off charts the part again, see rechart)
+  let chart = untrack(() => buildCharts(PS, most, playopts.simplify, playopts.split));
   let notes: ChartNote[] = chart.notes;
   const drumParts = new Set(PS.filter(p => p.drums).map(p => p.index));
   const isDrum = (n: ChartNote) => drumParts.has(n.part);
@@ -111,14 +104,7 @@
     const y0 = c.y + c.h - L.Hw;
     const rm = tight ? 11 : 20, R = { x: c.x - rm, y: y0 - 30, w: c.w + 2 * rm, h: L.Hw + 50 };
     // (one margin in both themes: by night the slimmed band fits in it)
-    const split = playopts.highwayStyle === 'split';
-    const margin = (tight ? 4 : 10) * k;
-    const highway = highwayLayout(c, lanes, margin, playopts.highwayStyle, L.compact);
-    // 双键和四键仍使用整个轨道作为触控区，音符和键位字母各有尺寸上限。
-    const regularLaneWidth = (c.w - 2 * margin) / DEFAULT_LANE_COUNT;
-    const markWidth = Math.min(highway.laneWidth, regularLaneWidth * 1.65);
-    const legendWidth = Math.min(highway.laneWidth, regularLaneWidth * 1.15);
-    const noteSize = { w: markWidth * .86, h: Math.max(5.6 * k, markWidth * .3) };
+    const lm = (tight ? 4 : 10) * k, lx0 = c.x + lm, lw = (c.w - 2 * lm) / LANES;
     // the notes' top and the line start where the stage window has them (top0, hit0)
     const top0 = L.noteTop(w, nt), top = L.noteTop(c, nt), run = L.noteTop({ ...c, y: y0 }, false), hit0 = L.hitY(w), hit1 = c.y + c.h - 40 * k;
     /** the plane's width at first, as a share of its own: the window's (its labels are painted on that much, Rl) */
@@ -129,21 +115,11 @@
     // to a set width: a browser's bars take height, not width, and the highway keeps its share of the screen's width
     if (L.compact) { NW = phone ? L.W * WIDE : Math.min(860, L.W * .78); hx = L.W / 2; hy = L.H + 60; topY = 50; }
     else { NW = Math.min(1060, L.W * .7); hx = L.W / 2; hy = L.H + 34; topY = 84; }
-    const safeWidth = L.W - 2 * Math.max(L.safe.l, L.safe.r);
     const S = NW / R.w, PWc = R.w * S, PHf = R.h * S;
     // the tilt, and a perspective that puts the far end at topY, a quarter as wide as the near end
     const TH = 63, th = TH * Math.PI / 180, r = .24;
     const Pd = PHf * Math.sin(th) / (1 / r - 1);
     const oy = (topY - r * (hy - PHf * Math.cos(th))) / (1 - r);
-    // 双列以可见的谱面底端为宽度基准，留白和透明画布边缘不挤压轨道。
-    const floorDepth = (R.y + R.h - c.y - c.h) * S * Math.sin(th);
-    const visibleWidth = c.w * S / (1 + floorDepth / Pd);
-    const splitWidth = safeWidth * (L.compact ? .96 : wide ? .93 : .84);
-    const layoutScale = split ? splitWidth / visibleWidth : wide ? Math.min(NW * lanes / DEFAULT_LANE_COUNT, safeWidth * .94) / NW : 1;
-    let widthScale = 1;
-    if (lanes === 2) widthScale = L.compact ? .72 : .64;
-    if (lanes === 4) widthScale = L.compact ? .86 : .8;
-    const wideScale = layoutScale * widthScale;
     /* the camera's height. a phone held sideways gives the highway a short, wide place on the screen, and a whole window's
        length of floor laid into it is seen at a grazing angle: the notes and the sockets on the line lay flat, a little
        over half as tall for their width as on a monitor. so a phone's camera looks down more steeply, on a shorter floor:
@@ -157,25 +133,11 @@
     /** the window as the highway has it, at that length (and its standing floor, R; Rf: as long as the stage's) */
     const cs = { ...c, y: sq(c.y), h: c.h * Q };
     return {
-      k, c: cs, highway, split, R: { ...R, y: sq(R.y), h: R.h * Q }, Rf: R, Rl, fx0, lw: highway.laneWidth, markWidth, legendWidth, noteSize,
-      top0: sq(top0), top: L.noteTop(cs, nt), run: sq(run), hit0: sq(hit0), hit1,
-      S, PWc, PHc: PHf * Q, PHf, Q, lay, TH, Pd, ox: hx, oy, hx, hy, wideScale
+      k, c: cs, R: { ...R, y: sq(R.y), h: R.h * Q }, Rf: R, Rl, fx0, lm, lx0, lw, top0: sq(top0), top: L.noteTop(cs, nt), run: sq(run), hit0: sq(hit0), hit1,
+      S, PWc, PHc: PHf * Q, PHf, Q, lay, TH, Pd, ox: hx, oy, hx, hy
     };
   });
-  const laneX = (l: number) => laneCenter(G.highway, l);
-  const keyLegend = $derived.by(() => {
-    void fonts.version;
-    const nt = night, size = G.legendWidth * (nt ? .5 : .42);
-    const font = (px: number) => nt ? `600 ${px}px ${F.gar}` : `italic 900 ${px}px ${F.disp}`;
-    const face = font(size);
-    const glyphs = keys.codes.map((_, lane) => {
-      const label = keys.label(lane), ink = measureInk(label, face);
-      const ascent = ink?.actualBoundingBoxAscent ?? size * .75, descent = ink?.actualBoundingBoxDescent ?? size * .15;
-      const left = ink?.actualBoundingBoxLeft ?? 0, right = ink?.actualBoundingBoxRight ?? 0;
-      return { label, height: ascent + descent, x: (left - right) / 2, y: (ascent - descent) / 2 };
-    });
-    return { font, size, glyphs, height: Math.max(1, ...glyphs.map(glyph => glyph.height)) };
-  });
+  const laneX = (l: number) => G.lx0 + G.lw * (l + .5);
 
   /* ---------- the motion: m runs 0 → 1 on the way in and back to 0 on the way out ---------- */
   let m = 0, dir = 0, ready = false;
@@ -195,8 +157,7 @@
     const ax = ax0 + (g.hx - ax0) * e, ay = ay0 + (g.hy - ay0) * e;
     return new DOMMatrix().translate(ax, g.oy).multiply(persp).translate(-ax, -g.oy)
       .translate(ax, ay).rotate(0, 0, w.rot * (1 - e)).translate(0, 0, lift)
-      .rotate(g.TH * er, 0, 0).scale(sc).scale((g.fx0 + (1 - g.fx0) * e) * (1 + (g.wideScale - 1) * e), 1)
-      .translate(-g.PWc / 2, -g.PHf).scale(1, 1 / g.Q);
+      .rotate(g.TH * er, 0, 0).scale(sc).scale(g.fx0 + (1 - g.fx0) * e, 1).translate(-g.PWc / 2, -g.PHf).scale(1, 1 / g.Q);
   }
   /** window units (the highway's, Q times as long about the hit line) → stage, and back (the plane is flat, so the matrix
       is a homography of it) */
@@ -230,8 +191,8 @@
   /** what happened so far (a test reads it from window.__play) */
   const tally = { perfect: 0, good: 0, miss: 0, ticks: 0 };
   let judge: { k: 'perfect' | 'good' | 'miss'; at: number; timing?: 'early' | 'late' } | null = null;
-  const down = new Array<boolean>(lanes).fill(false), env = new Float32Array(lanes), flash = new Float32Array(lanes);
-  const holding = new Int32Array(lanes).fill(-1);
+  const down = new Array(LANES).fill(false), env = new Float32Array(LANES), flash = new Float32Array(LANES);
+  const holding = new Int32Array(LANES).fill(-1);
   const rings: { lane: number; at: number; big: boolean }[] = [];
   interface Spark { x: number; y: number; vx: number; vy: number; at: number; life: number; r: number; c: number; rot: number }
   const sparks: Spark[] = [];
@@ -244,8 +205,8 @@
   /** the run as the results card shows it (null: no card), and the longest combo so far */
   let fin = $state<Run | null>(null);
   let best = 0, finX = $state(0);
-  const swept = new Uint8Array(lanes);
-  function finish() { ended = { at: performance.now(), t: song.duration + 1.2, perfect: tally.perfect, good: tally.good, miss: tally.miss }; swept.fill(0); fin = { perfect: tally.perfect, good: tally.good, miss: tally.miss, combo: best }; finX = proj(G.c.cx, hitNow).x; }
+  const swept = new Uint8Array(LANES);
+  function finish() { ended = { at: performance.now(), t: song.duration + 1.2, perfect: tally.perfect, good: tally.good, miss: tally.miss }; swept.fill(0); fin = { perfect: tally.perfect, good: tally.good, miss: tally.miss, combo: best }; finX = proj(G.lx0 + G.lw * LANES / 2, hitNow).x; }
   /** the results go (fading) and play mode waits at the start, paused; the next press or tap plays */
   let leaving: { at: number; e: Ending } | null = null;
   function dismiss() {
@@ -257,7 +218,7 @@
   let next = 0;
   /** what the band leaves to the player (none while the song plays as written) */
   let theirs: ReadonlyMap<number, ReadonlySet<number>> = chart.skip;
-  function reset() { visualClock.reset(); pacedClock.reset(); judged.fill(0); dropped.fill(0); holding.fill(-1); judge = null; next = 0; theirs = chart.skip; bandUntil = -Infinity; transport.setSkip(playopts.exact ? null : theirs); }
+  function reset() { visualClock.reset(); pacedClock.reset(); judged.fill(0); dropped.fill(0); holding.fill(-1); next = 0; theirs = chart.skip; bandUntil = -Infinity; transport.setSkip(playopts.exact ? null : theirs); }
 
   /* the song as written: the band plays every note on time, and a hit is judged as ever but sounds nothing of its own.
      switched over while playing, it takes over where the notes already in the audio graph end: switched on, the player's
@@ -286,48 +247,16 @@
      graph is already filled are passed over (the band has them), as when play mode opens mid-song */
   function setSimplify(v: boolean) {
     playopts.setSimplify(v);
-    rechart();
-  }
-  function setSeparateHands(v: boolean) {
-    playopts.setSeparateHands(v);
-    rechart();
-  }
-  function handleLaneCount(event: Event & { currentTarget: HTMLSelectElement }) {
-    const count = Number(event.currentTarget.value);
-    if (!transport.playing && dir >= 0 && isLaneCount(count)) playopts.setLaneCount(count);
-  }
-  function handleHighwayStyle(event: Event & { currentTarget: HTMLSelectElement }) {
-    const style = event.currentTarget.value;
-    if (!transport.playing && dir >= 0 && (style === 'classic' || style === 'split')) playopts.setHighwayStyle(style);
-  }
-  type LockedSetting = 'lanes' | 'layout';
-  let settingsHint = $state<LockedSetting | null>(null);
-  let settingsHintTimer = 0;
-  function clearSettingsHint() {
-    window.clearTimeout(settingsHintTimer);
-    settingsHint = null;
-  }
-  function showSettingsHint(setting: LockedSetting) {
-    clearSettingsHint();
-    settingsHint = setting;
-    settingsHintTimer = window.setTimeout(clearSettingsHint, 2600);
-  }
-  function handleSettingsHintKey(event: KeyboardEvent) {
-    // 让按钮处理空格，避免演奏模式的全局快捷键抢先暂停。
-    if (event.key === ' ' || event.key === 'Enter') event.stopPropagation();
-  }
-  function rechart() {
     const from = transport.playing ? transport.scheduled : transport.now();
-    chart = makeChart(); notes = chart.notes; tied = tiesOf(notes);
+    chart = buildCharts(PS, most, v, playopts.split); notes = chart.notes; tied = tiesOf(notes);
     judged = new Int8Array(notes.length); hitAt = new Float64Array(notes.length); dropped = new Uint8Array(notes.length); dropT = new Float64Array(notes.length);
     holding.fill(-1);
-    judge = null;
     const mine = new Map([...chart.skip].map(([k, x]) => [k, new Set(x)]));
     next = 0;
     notes.forEach((n, i) => { if (n.t < from - WINDOW || (transport.playing && n.t < from)) { judged[i] = 3; const s = mine.get(n.part)!; for (const j of n.notes) s.delete(j); for (const a of n.after) s.delete(a.i); } });
     while (next < notes.length && judged[next] === 3) next++;
     theirs = mine;
-    transport.setSkip(AUTO || playopts.exact ? null : theirs);
+    transport.setSkip(playopts.exact ? null : theirs);
     hook();
   }
   /* the hit sounds: off or one of three, and their volume (a short slider beside them while one is on); a sound picked,
@@ -340,7 +269,7 @@
   function volDown(e: PointerEvent) { volDrag = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); volAt(e); }
   function volUp() { if (!volDrag) return; volDrag = false; void hearHit(); }
   /** what a test reads (window.__play): the chart and the run so far */
-  function hook() { (window as unknown as { __play: unknown }).__play = { notes, tally, combo: () => combo, m: () => m, down: () => down.map(Number).join(''), lane: (l: number) => proj(laneX(l), hitNow), render: renderStats, geo: () => ({ top: G.run, vis: G.top, hit: hitNow, x: laneX(handWidth), span, s: L.s, proj, lw: G.lw, k: G.k, Q: G.Q, lay: G.lay }) }; }
+  function hook() { (window as unknown as { __play: unknown }).__play = { notes, tally, combo: () => combo, m: () => m, down: () => down.map(Number).join(''), lane: (l: number) => proj(laneX(l), hitNow), render: renderStats, geo: () => ({ top: G.run, vis: G.top, hit: hitNow, x: laneX(LANES / 2), span, s: L.s, proj, lw: G.lw, k: G.k, Q: G.Q, lay: G.lay }) }; }
   const visualClock = pictureClock(), pacedClock = pacedPictureClock();
   let pictureOffsetMs = 0;
   let probe: Probe = probeChoice();
@@ -367,7 +296,7 @@
     rings.push({ lane, at: ms, big });
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.random() - .5) * 2.3, v = (110 + Math.random() * 190) * k;
-      sparks.push({ x: p.x + (Math.random() - .5) * G.markWidth * G.S * p.k * .6, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, at: ms, life: 380 + Math.random() * 300, r: (2 + Math.random() * 3.2) * k, c: Math.random() < .55 ? 0 : 1, rot: Math.random() * 6 });
+      sparks.push({ x: p.x + (Math.random() - .5) * G.lw * G.S * p.k * .6, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, at: ms, life: 380 + Math.random() * 300, r: (2 + Math.random() * 3.2) * k, c: Math.random() < .55 ? 0 : 1, rot: Math.random() * 6 });
     }
   }
   /** a lane pressed (at: when; slid: a finger slid into it, which sounds nothing when it strikes no note) */
@@ -484,13 +413,8 @@
        glass: the plane starts as the stage's window exactly, and the standard one shows through as it fades with the
        labels (gone before the plane has opened out) */
     const art = { p: P, L, songId: song.data.id, sel: false, focused: false, sticker: false };
-    for (const rail of g.highway.rails) {
-      const layer = g.split ? document.createElementNS(NS, 'svg') : under;
-      const floor = { ...cc, x: rail.x, w: rail.w, cx: rail.x + rail.w / 2, rot: 0 };
-      paintWindow(layer, null, th, { ...art, w: floor, slim: true, tight: tight || g.split, highwayFrame: g.split ? g.highway.frame : undefined });
-      if (g.split) under.append(...layer.childNodes);
-    }
-    const own = !g.split && cc.w === ww.w && g.Q === 1 ? null : document.createElementNS(NS, 'svg') as SVGSVGElement;
+    paintWindow(under, null, th, { ...art, w: { ...cc, rot: 0 }, slim: true, tight });
+    const own = cc.w === ww.w && g.Q === 1 ? null : document.createElementNS(NS, 'svg') as SVGSVGElement;
     paintWindow(own ?? document.createElementNS(NS, 'svg') as SVGSVGElement, overSvg, th, { ...art, w: { ...ww, rot: 0 } });
     const pw = Math.round(g.PWc * pr.x), ph = Math.round(g.PHc * pr.y);
     const load = (svg: SVGSVGElement, b: { x: number; y: number; w: number; h: number }) => new Promise<HTMLImageElement>(res => {
@@ -537,7 +461,7 @@
     if (warp?.projected && m === 1) {
       // Hits enlarge the same gem/sticker. Reuse its base appearance at a scaled
       // transform instead of rebuilding all facets and clipping them every frame.
-      const k = G.k, pad = 3 * k, { w: baseW, h: baseH } = G.noteSize;
+      const k = G.k, pad = 3 * k, baseW = G.lw * .86, baseH = Math.max(5.6 * k, G.lw * .3);
       const box = { x: -baseW / 2 - pad, y: -baseH * .8 - pad, w: baseW + pad * 2, h: baseH * 1.6 + pad * 2 };
       const key = JSON.stringify(['head', night, multi, tone.get(part), baseW, baseH, k, drum]);
       ctx.save(); ctx.translate(x, y); ctx.scale(wd / baseW, h / baseH);
@@ -643,7 +567,7 @@
   }
 
   function draw(now: number, ms: number, M = matrix(m)) {
-    const g = G, k = g.k, nt = night, pr = PR;
+    const g = G, c = g.c, k = g.k, nt = night, pr = PR;
     const cw = Math.round(g.PWc * pr.x), ch = Math.round(g.PHc * pr.y);
     const ctx = warp?.gpu ? warp.beginNotes(cw, ch, fonts.version, M, g.PWc, g.PHc, L.W, L.H, Math.round(L.W * RES), Math.round(L.H * RES)) : cv.getContext('2d')!;
     if (!warp?.gpu && (cv.width !== cw || cv.height !== ch)) { cv.width = cw; cv.height = ch; }
@@ -654,240 +578,224 @@
     // (the pace moves from the window's own to the highway's as it tips)
     const hit = g.hit0 + (g.hit1 - g.hit0) * gm, top = g.top0 + (g.top - g.top0) * gm, pps = (hit - (top + (g.run - top) * gm)) / span;
     hitNow = hit;
-    const lw = g.lw, bottom = g.c.y + g.c.h;
+    const lw = g.lw, X0 = g.lx0, X1 = g.lx0 + lw * LANES, bottom = c.y + c.h;
     // (heads start the stage window's size, on a plane squeezed to its width)
     const kw = w.k, hw0 = 12 * kw / g.fx0, hh0 = 13 * kw * g.Q;
-    const hw = hw0 + (g.noteSize.w - hw0) * gm, hh = hh0 + (g.noteSize.h - hh0) * gm;
+    const hw = hw0 + (lw * .86 - hw0) * gm, hh = (hh0 + (Math.max(5.6 * k, lw * .3) - hh0) * gm);
     const pal = theme.pal;
 
-    // 翻转动画里主旋律从舞台窗原来的音高位置滑入各自轨道。
-    const [lo, hi] = rangeAt(range, now), rs = Math.max(.5, hi - lo), px0 = g.c.x + 26 * k, pxw = g.c.w - 52 * k;
+    const retain = (name: string, box: { x: number; y: number; w: number; h: number }, paint: (ctx: CanvasRenderingContext2D) => void) => {
+      ctx.save();
+      const key = JSON.stringify([name, nt, c, k, top, hit, bottom, lw, tight, pal.accent, pal.orn]);
+      if (!(m === 1 && warp?.cachedNotes(key, box, 0, 0, paint, true))) paint(ctx);
+      ctx.restore();
+    };
+    retain('base', { x: c.x - 24, y: c.y - 32, w: c.w + 48, h: c.h + 64 }, ctx => {
+      // the rim the window wears while it is played
+      if (lm > 0) {
+        ctx.globalAlpha = lm;
+        const q = tight ? .55 : 1;
+        if (nt) {
+          ctx.fillStyle = 'rgba(216,180,106,.12)'; ctx.fill(gpuPath(archD(c.x - 16 * q, c.y - 24 * q, c.w + 32 * q, c.h + 24 * q), { x: c.x - 16 * q, y: c.y - 24 * q, w: c.w + 32 * q, h: c.h + 24 * q }, 'rim-fill', true));
+          ctx.lineWidth = 2.2 * q; ctx.strokeStyle = pal.orn; ctx.stroke(gpuPath(archD(c.x - 9 * q, c.y - 12 * q, c.w + 18 * q, c.h + 12 * q), { x: c.x - 9 * q, y: c.y - 12 * q, w: c.w + 18 * q, h: c.h + 12 * q }, 'rim-stroke', true));
+        } else { ctx.beginPath(); ctx.roundRect(c.x - 8 * q, c.y - 8 * q, c.w + 16 * q, c.h + 16 * q, 10 * q); ctx.lineWidth = 5 * q; ctx.strokeStyle = pal.accent; ctx.stroke(); }
+        ctx.globalAlpha = 1;
+      }
+      ctx.save();
+      ctx.clip(gpuPath(shapeD(nt, c), c, 'floor', nt));
+      if (lm > 0) {
+        ctx.globalAlpha = lm;
+        const fl = ctx.createLinearGradient(0, top, 0, bottom);
+        if (nt) { fl.addColorStop(0, 'rgba(8,6,10,0)'); fl.addColorStop(.35, 'rgba(8,6,10,.38)'); fl.addColorStop(1, 'rgba(8,6,10,.62)'); }
+        else { fl.addColorStop(0, 'rgba(255,255,255,.55)'); fl.addColorStop(.3, 'rgba(255,255,255,.12)'); fl.addColorStop(1, 'rgba(255,255,255,.34)'); }
+        ctx.fillStyle = fl; ctx.fillRect(X0, c.y, X1 - X0, c.h);
+      }
+      ctx.restore();
+    });
+    ctx.save();
+    ctx.clip(gpuPath(shapeD(nt, c), c, 'floor', nt));
+
+    if (lm > 0) {
+      ctx.globalAlpha = lm;
+      // beats across the lanes, so speed reads as distance
+      const tl = song.tl, ppq = song.data.ppq, b0 = Math.ceil(tl.tick(now) / ppq);
+      ctx.lineWidth = .5 * k;
+      for (let b = b0; ; b++) {
+        const t = tl.sec(b * ppq), y = hit - (t - now) * pps;
+        if (y < top - 20) break;
+        const a = (1 - (hit - y) / (hit - top)) * .9 + .1;
+        ctx.strokeStyle = nt ? `rgba(216,180,106,${.2 * a})` : `rgba(28,32,48,${.16 * a})`;
+        ctx.beginPath(); ctx.moveTo(X0, y); ctx.lineTo(X1, y); ctx.stroke();
+      }
+      // the lane lines draw up from the hit line as the window turns
+      const reach = hit - (hit - (c.y - 30)) * lm;
+      for (let l = 0; l <= LANES; l++) {
+        const x = X0 + l * lw, edge = l === 0 || l === LANES, mid = l === LANES / 2;
+        ctx.lineWidth = (edge ? 1.1 : mid ? .8 : .5) * k;
+        ctx.strokeStyle = nt ? `rgba(216,180,106,${edge ? .75 : mid ? .45 : .22})` : `rgba(255,255,255,${edge ? 1 : mid ? .95 : .8})`;
+        ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, reach); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // light rising from a pressed key: it swells in and dies away
+    for (let l = 0; l < LANES; l++) {
+      const a = Math.min(1, env[l] * .8 + flash[l] * .7);
+      if (a < .01) continue;
+      const x = X0 + l * lw, len = (hit - top) * (.32 + .18 * flash[l]);
+      const bg = ctx.createLinearGradient(0, hit, 0, hit - len);
+      if (nt) { bg.addColorStop(0, `rgba(255,214,170,${.5 * a})`); bg.addColorStop(.35, `rgba(196,41,62,${.25 * a})`); bg.addColorStop(1, 'rgba(196,41,62,0)'); ctx.globalCompositeOperation = 'lighter'; }
+      else { bg.addColorStop(0, `rgba(255,255,255,${.85 * a})`); bg.addColorStop(.5, `rgba(255,255,255,${.3 * a})`); bg.addColorStop(1, 'rgba(255,255,255,0)'); }
+      ctx.fillStyle = bg; ctx.fillRect(x + .5, hit - len, lw - 1, len);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // the apron: the window's label panel, folded down to carry the keys
+    if (am > 0) {
+      // (the room under the line is as long, as seen, as the floor's: Q)
+      const p0 = bottom - L.panel(w) * g.Q, at = hit + hh * .5 + 6 * k * g.Q, py = p0 + (at - p0) * am;
+      ctx.globalAlpha = am;
+      ctx.fillStyle = nt ? 'rgba(11,10,14,.86)' : 'rgba(255,255,255,.9)';
+      ctx.fillRect(c.x, py, c.w, bottom - py);
+      ctx.beginPath(); ctx.moveTo(c.x + (nt ? 10 : 0), py); ctx.lineTo(c.x + c.w - (nt ? 10 : 0), py);
+      ctx.lineWidth = nt ? .8 : 1.2 * k; ctx.strokeStyle = nt ? 'rgba(216,180,106,.7)' : '#1C2030'; ctx.stroke();
+      if (!coarse) {
+        const fs = lw * (nt ? .5 : .42);
+        ctx.font = nt ? `600 ${fs}px ${F.gar}` : `italic 900 ${fs}px ${F.disp}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let l = 0; l < LANES; l++) {
+          const lit = Math.min(1, env[l] + flash[l]);
+          ctx.fillStyle = nt ? (lit > .3 ? '#FFF3EE' : '#D8B46A') : (lit > .3 ? pal.accent : '#1C2030');
+          ctx.fillText(keys.label(l), laneX(l), py + (bottom - py) * .48);
+        }
+      } else {
+        // a touch screen has no keys to name: six quiet pads instead, a faint tint with a short rule in the middle, so the
+        // apron reads as the place to tap without competing with the notes; a pad warms while it is pressed
+        const gx = lw * .05, pt = py + 4 * k * g.Q, ph = bottom - 6 * k * g.Q - pt;
+        for (let l = 0; l < LANES; l++) {
+          const lit = Math.min(1, env[l] + flash[l]), x = X0 + l * lw + gx, pw = lw - 2 * gx;
+          ctx.beginPath(); ctx.roundRect(x, pt, pw, ph, nt ? 1.5 * k : lw * .09);
+          ctx.fillStyle = nt ? 'rgba(216,180,106,.045)' : `rgba(47,134,232,${.05 + .16 * lit})`; ctx.fill();
+          if (nt && lit > .01) { ctx.fillStyle = `rgba(196,41,62,${.24 * lit})`; ctx.fill(); }
+          if (nt) { ctx.lineWidth = .5 * k; ctx.strokeStyle = `rgba(216,180,106,${.16 + .3 * lit})`; ctx.stroke(); }
+          const cx = laneX(l), cy = pt + ph * .5, rl = lw * .11;
+          ctx.beginPath(); ctx.moveTo(cx - rl, cy); ctx.lineTo(cx + rl, cy);
+          ctx.lineCap = 'round'; ctx.lineWidth = (nt ? .7 : 1.1) * k;
+          ctx.strokeStyle = nt ? `rgba(216,180,106,${.32 + .5 * lit})` : `rgba(28,32,48,${.16 + .3 * lit})`; ctx.stroke(); ctx.lineCap = 'butt';
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // the hit line and its six sockets, which pop in one after another
+    if (lm > 0) {
+      ctx.globalAlpha = lm;
+      ctx.lineWidth = (nt ? .9 : 1.3) * k; ctx.strokeStyle = nt ? '#D8B46A' : '#1C2030';
+      ctx.beginPath(); ctx.moveTo(X0, hit); ctx.lineTo(X1, hit); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    for (let l = 0; l < LANES; l++) {
+      const pr = seg(m, .5 + .05 * l, .78 + .05 * l);
+      if (pr <= 0) continue;
+      const sc = nt ? smooth(pr) : backOut(pr), x = laneX(l), lit = Math.min(1, env[l] + flash[l] * .6);
+      const rw = lw * .86 * sc, rh = Math.max(5.6 * k, lw * .3) * sc;
+      ctx.globalAlpha = Math.min(1, pr * 2);
+      if (nt) {
+        hexa(ctx, x, hit, rw, rh); ctx.fillStyle = 'rgba(11,10,14,.7)'; ctx.fill();
+        if (lit > 0) { ctx.fillStyle = `rgba(196,41,62,${.85 * lit})`; ctx.fill(); }
+        ctx.lineWidth = .6 * k; ctx.strokeStyle = lit > .2 ? '#F1DDA8' : 'rgba(216,180,106,.85)'; ctx.stroke();
+        hexa(ctx, x, hit, rw * .58, rh * .42); ctx.lineWidth = .4 * k; ctx.strokeStyle = 'rgba(216,180,106,.5)'; ctx.stroke();
+      } else {
+        capsule(ctx, x, hit, rw, rh); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();
+        if (lit > 0) { ctx.fillStyle = `rgba(47,134,232,${lit})`; ctx.fill(); }
+        ctx.lineWidth = 1 * k; ctx.strokeStyle = '#1C2030'; ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // the notes: they start where the window showed them and glide into their lanes
+    const [lo, hi] = rangeAt(range, now), rs = Math.max(.5, hi - lo), px0 = c.x + 26 * k, pxw = c.w - 52 * k;
+    // (the lead part's notes glide from where its window showed them; the other parts' are in their lanes, coming in)
     const xOf = (n: ChartNote) => {
       const lx = laneX(n.lane);
       if (gm >= 1 || P.drums || n.part !== lead) return lx;
       const u = clamp((Math.max(...n.pitches) - lo) / rs, -.06, 1.06);
       return px0 + u * pxw + (lx - px0 - u * pxw) * gm;
     };
-    const far = (hit - (g.c.y - 20)) / pps;
+    const far = (hit - (c.y - 20)) / pps;
     let i0 = Math.max(0, next - 60);
     while (i0 < notes.length && notes[i0].end < now - 2) i0++;
     if (ended) i0 = notes.length;
-
-    for (const rail of g.highway.rails) {
-      const { firstLane, lastLane } = rail;
-      const c = { ...g.c, x: rail.x, w: rail.w };
-      const X0 = rail.laneStart, X1 = X0 + lw * (lastLane - firstLane + 1);
-      const inRail = (lane: number) => lane >= firstLane && lane <= lastLane;
-      const retain = (name: string, box: { x: number; y: number; w: number; h: number }, paint: (ctx: CanvasRenderingContext2D) => void) => {
-        ctx.save();
-        const key = JSON.stringify([name, nt, c, k, top, hit, bottom, lw, tight, g.split, pal.accent, pal.orn]);
-        if (!(m === 1 && warp?.cachedNotes(key, box, 0, 0, paint, true))) paint(ctx);
-        ctx.restore();
-      };
-      retain('base', { x: c.x - 24, y: c.y - 32, w: c.w + 48, h: c.h + 64 }, ctx => {
-        // the rim the window wears while it is played
-        if (lm > 0) {
-          ctx.globalAlpha = lm;
-          const q = g.split ? g.highway.frame / 18 : tight ? .55 : 1;
-          if (nt) {
-            ctx.fillStyle = 'rgba(216,180,106,.12)'; ctx.fill(gpuPath(archD(c.x - 16 * q, c.y - 24 * q, c.w + 32 * q, c.h + 24 * q), { x: c.x - 16 * q, y: c.y - 24 * q, w: c.w + 32 * q, h: c.h + 24 * q }, 'rim-fill', true));
-            ctx.lineWidth = 2.2 * q; ctx.strokeStyle = pal.orn; ctx.stroke(gpuPath(archD(c.x - 9 * q, c.y - 12 * q, c.w + 18 * q, c.h + 12 * q), { x: c.x - 9 * q, y: c.y - 12 * q, w: c.w + 18 * q, h: c.h + 12 * q }, 'rim-stroke', true));
-          } else {
-            const stroke = g.split ? (tight ? 2.6 : 3.4) : 5 * q;
-            const rim = g.split ? g.highway.frame - stroke / 2 : 8 * q;
-            const radius = g.split ? rim + 2 : 10 * q;
-            ctx.beginPath(); ctx.roundRect(c.x - rim, c.y - rim, c.w + 2 * rim, c.h + 2 * rim, radius);
-            ctx.lineWidth = stroke; ctx.strokeStyle = pal.accent; ctx.stroke();
+    // ties, then bodies, then heads, so a head is never covered
+    ctx.lineWidth = (nt ? .5 : .7) * k;
+    ctx.strokeStyle = nt ? 'rgba(216,180,106,.7)' : 'rgba(28,32,48,.55)';
+    for (let i = i0; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.t - now > far) break;
+      if (!tied[i] || judged[i] || judged[i + 1] || n.t < now) continue;
+      const y = hit - (n.t - now) * pps, xa = xOf(n), xb = xOf(notes[i + 1]);
+      ctx.beginPath(); ctx.moveTo(Math.min(xa, xb) + hw / 2, y); ctx.lineTo(Math.max(xa, xb) - hw / 2, y); ctx.stroke();
+    }
+    for (let pass = 0; pass < 2; pass++) for (let i = i0; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.t - now > far) break;
+      const x = xOf(n), drum = isDrum(n), long = n.long && !drum, j = judged[i];
+      const join = n.part === lead ? 1 : gm;
+      const y = hit - (n.t - now) * pps, yEnd = hit - (n.hold - now) * pps;
+      if (j === 1) {
+        const held = holding[n.lane] === i && !dropped[i];
+        // held to its end: done. let go early: what is left above the line dims and fades (what was taken stays taken)
+        if (long && now < n.hold && (held || dropped[i])) {
+          if (held) {
+            if (pass === 0) tail(ctx, x, hit, Math.max(yEnd, top - 40), hw, 'held', n.part);
+            else head(ctx, x, hit, hw, hh, drum, .55 + .35 * Math.sin(ms / 70), n.part);
+          } else if (pass === 0) {
+            const a = fading(now - dropT[i]);
+            if (a > 0) { ctx.globalAlpha = a; tail(ctx, x, hit, Math.max(yEnd, top - 40), hw, 'dim', n.part); ctx.globalAlpha = 1; }
           }
-          ctx.globalAlpha = 1;
-        }
-        ctx.save();
-        ctx.clip(gpuPath(shapeD(nt, c), c, 'floor', nt));
-        if (lm > 0) {
-          ctx.globalAlpha = lm;
-          const fl = ctx.createLinearGradient(0, top, 0, bottom);
-          if (nt) { fl.addColorStop(0, 'rgba(8,6,10,0)'); fl.addColorStop(.35, 'rgba(8,6,10,.38)'); fl.addColorStop(1, 'rgba(8,6,10,.62)'); }
-          else { fl.addColorStop(0, 'rgba(255,255,255,.55)'); fl.addColorStop(.3, 'rgba(255,255,255,.12)'); fl.addColorStop(1, 'rgba(255,255,255,.34)'); }
-          ctx.fillStyle = fl; ctx.fillRect(X0, c.y, X1 - X0, c.h);
-        }
-        ctx.restore();
-      });
-      ctx.save();
-      ctx.clip(gpuPath(shapeD(nt, c), c, 'floor', nt));
-
-      if (lm > 0) {
-        ctx.globalAlpha = lm;
-        // beats across the lanes, so speed reads as distance
-        const tl = song.tl, ppq = song.data.ppq, b0 = Math.ceil(tl.tick(now) / ppq);
-        ctx.lineWidth = .5 * k;
-        for (let b = b0; ; b++) {
-          const t = tl.sec(b * ppq), y = hit - (t - now) * pps;
-          if (y < top - 20) break;
-          const a = (1 - (hit - y) / (hit - top)) * .9 + .1;
-          ctx.strokeStyle = nt ? `rgba(216,180,106,${.2 * a})` : `rgba(28,32,48,${.16 * a})`;
-          ctx.beginPath(); ctx.moveTo(X0, y); ctx.lineTo(X1, y); ctx.stroke();
-        }
-        // the lane lines draw up from the hit line as the window turns
-        const reach = hit - (hit - (c.y - 30)) * lm;
-        for (let l = firstLane; l <= lastLane + 1; l++) {
-          const x = X0 + (l - firstLane) * lw, edge = l === firstLane || l === lastLane + 1, mid = !g.split && l === handWidth;
-          ctx.lineWidth = (edge ? 1.1 : mid ? .8 : .5) * k;
-          ctx.strokeStyle = nt ? `rgba(216,180,106,${edge ? .75 : mid ? .45 : .22})` : `rgba(255,255,255,${edge ? 1 : mid ? .95 : .8})`;
-          ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, reach); ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      // light rising from a pressed key: it swells in and dies away
-      for (let l = firstLane; l <= lastLane; l++) {
-        const a = Math.min(1, env[l] * .8 + flash[l] * .7);
-        if (a < .01) continue;
-        const x = X0 + (l - firstLane) * lw, len = (hit - top) * (.32 + .18 * flash[l]);
-        const bg = ctx.createLinearGradient(0, hit, 0, hit - len);
-        if (nt) { bg.addColorStop(0, `rgba(255,214,170,${.5 * a})`); bg.addColorStop(.35, `rgba(196,41,62,${.25 * a})`); bg.addColorStop(1, 'rgba(196,41,62,0)'); ctx.globalCompositeOperation = 'lighter'; }
-        else { bg.addColorStop(0, `rgba(255,255,255,${.85 * a})`); bg.addColorStop(.5, `rgba(255,255,255,${.3 * a})`); bg.addColorStop(1, 'rgba(255,255,255,0)'); }
-        ctx.fillStyle = bg; ctx.fillRect(x + .5, hit - len, lw - 1, len);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-
-      // the apron: the window's label panel, folded down to carry the keys
-      if (am > 0) {
-        // (the room under the line is as long, as seen, as the floor's: Q)
-        const p0 = bottom - L.panel(w) * g.Q, at = hit + hh * .5 + 6 * k * g.Q, py = p0 + (at - p0) * am;
-        ctx.globalAlpha = am;
-        ctx.fillStyle = nt ? 'rgba(11,10,14,.86)' : 'rgba(255,255,255,.9)';
-        ctx.fillRect(c.x, py, c.w, bottom - py);
-        ctx.beginPath(); ctx.moveTo(c.x + (nt ? 10 : 0), py); ctx.lineTo(c.x + c.w - (nt ? 10 : 0), py);
-        ctx.lineWidth = nt ? .8 : 1.2 * k; ctx.strokeStyle = nt ? 'rgba(216,180,106,.7)' : '#1C2030'; ctx.stroke();
-        if (!coarse) {
-          const legend = keyLegend, panelHeight = bottom - py;
-          const scale = Math.min(1, panelHeight * .74 / legend.height);
-          const center = py + panelHeight / 2;
-          ctx.font = legend.font(legend.size * scale);
-          ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-          for (let l = firstLane; l <= lastLane; l++) {
-            const lit = Math.min(1, env[l] + flash[l]);
-            ctx.fillStyle = nt ? (lit > .3 ? '#FFF3EE' : '#D8B46A') : (lit > .3 ? pal.accent : '#1C2030');
-            const glyph = legend.glyphs[l];
-            ctx.fillText(glyph.label, laneX(l) + glyph.x * scale, center + glyph.y * scale);
-          }
-        } else {
-          // a touch screen has no keys to name: quiet pads instead, a faint tint with a short rule in the middle, so the
-          // apron reads as the place to tap without competing with the notes; a pad warms while it is pressed
-          const gx = lw * .05, pt = py + 4 * k * g.Q, ph = bottom - 6 * k * g.Q - pt;
-          for (let l = firstLane; l <= lastLane; l++) {
-            const lit = Math.min(1, env[l] + flash[l]), x = X0 + (l - firstLane) * lw + gx, pw = lw - 2 * gx;
-            ctx.beginPath(); ctx.roundRect(x, pt, pw, ph, nt ? 1.5 * k : lw * .09);
-            ctx.fillStyle = nt ? 'rgba(216,180,106,.045)' : `rgba(47,134,232,${.05 + .16 * lit})`; ctx.fill();
-            if (nt && lit > .01) { ctx.fillStyle = `rgba(196,41,62,${.24 * lit})`; ctx.fill(); }
-            if (nt) { ctx.lineWidth = .5 * k; ctx.strokeStyle = `rgba(216,180,106,${.16 + .3 * lit})`; ctx.stroke(); }
-            const cx = laneX(l), cy = pt + ph * .5, rl = lw * .11;
-            ctx.beginPath(); ctx.moveTo(cx - rl, cy); ctx.lineTo(cx + rl, cy);
-            ctx.lineCap = 'round'; ctx.lineWidth = (nt ? .7 : 1.1) * k;
-            ctx.strokeStyle = nt ? `rgba(216,180,106,${.32 + .5 * lit})` : `rgba(28,32,48,${.16 + .3 * lit})`; ctx.stroke(); ctx.lineCap = 'butt';
-          }
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      // 判定线贯穿当前板，双列中缝保留背景。
-      if (lm > 0) {
-        ctx.globalAlpha = lm;
-        ctx.lineWidth = (nt ? .9 : 1.3) * k; ctx.strokeStyle = nt ? '#D8B46A' : '#1C2030';
-        ctx.beginPath(); ctx.moveTo(X0, hit); ctx.lineTo(X1, hit); ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      for (let l = firstLane; l <= lastLane; l++) {
-        const stagger = Math.min(.05, .25 / (lanes - 1)) * l;
-        const pr = seg(m, .5 + stagger, .78 + stagger);
-        if (pr <= 0) continue;
-        const sc = nt ? smooth(pr) : backOut(pr), x = laneX(l), lit = Math.min(1, env[l] + flash[l] * .6);
-        const rw = g.noteSize.w * sc, rh = g.noteSize.h * sc;
-        ctx.globalAlpha = Math.min(1, pr * 2);
-        if (nt) {
-          hexa(ctx, x, hit, rw, rh); ctx.fillStyle = 'rgba(11,10,14,.7)'; ctx.fill();
-          if (lit > 0) { ctx.fillStyle = `rgba(196,41,62,${.85 * lit})`; ctx.fill(); }
-          ctx.lineWidth = .6 * k; ctx.strokeStyle = lit > .2 ? '#F1DDA8' : 'rgba(216,180,106,.85)'; ctx.stroke();
-          hexa(ctx, x, hit, rw * .58, rh * .42); ctx.lineWidth = .4 * k; ctx.strokeStyle = 'rgba(216,180,106,.5)'; ctx.stroke();
-        } else {
-          capsule(ctx, x, hit, rw, rh); ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fill();
-          if (lit > 0) { ctx.fillStyle = `rgba(47,134,232,${lit})`; ctx.fill(); }
-          ctx.lineWidth = 1 * k; ctx.strokeStyle = '#1C2030'; ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      // ties, then bodies, then heads, so a head is never covered
-      ctx.lineWidth = (nt ? .5 : .7) * k;
-      ctx.strokeStyle = nt ? 'rgba(216,180,106,.7)' : 'rgba(28,32,48,.55)';
-      for (let i = i0; i < notes.length; i++) {
-        const n = notes[i];
-        if (n.t - now > far) break;
-        if (!tied[i] || judged[i] || judged[i + 1] || n.t < now || !inRail(n.lane) || !inRail(notes[i + 1].lane)) continue;
-        const y = hit - (n.t - now) * pps, xa = xOf(n), xb = xOf(notes[i + 1]);
-        ctx.beginPath(); ctx.moveTo(Math.min(xa, xb) + hw / 2, y); ctx.lineTo(Math.max(xa, xb) - hw / 2, y); ctx.stroke();
-      }
-      for (let pass = 0; pass < 2; pass++) for (let i = i0; i < notes.length; i++) {
-        const n = notes[i];
-        if (n.t - now > far) break;
-        if (!inRail(n.lane)) continue;
-        const x = xOf(n), drum = isDrum(n), long = n.long && !drum, j = judged[i];
-        const join = n.part === lead ? 1 : gm;
-        const y = hit - (n.t - now) * pps, yEnd = hit - (n.hold - now) * pps;
-        if (j === 1) {
-          const held = holding[n.lane] === i && !dropped[i];
-          // held to its end: done. let go early: what is left above the line dims and fades (what was taken stays taken)
-          if (long && now < n.hold && (held || dropped[i])) {
-            if (held) {
-              if (pass === 0) tail(ctx, x, hit, Math.max(yEnd, top - 40), hw, 'held', n.part);
-              else head(ctx, x, hit, hw, hh, drum, .55 + .35 * Math.sin(ms / 70), n.part);
-            } else if (pass === 0) {
-              const a = fading(now - dropT[i]);
-              if (a > 0) { ctx.globalAlpha = a; tail(ctx, x, hit, Math.max(yEnd, top - 40), hw, 'dim', n.part); ctx.globalAlpha = 1; }
-            }
-            continue;
-          }
-          // a short hit flares on the line and is gone
-          const age = (ms - hitAt[i]) / 170;
-          if (pass === 1 && age < 1) { ctx.globalAlpha = 1 - age; head(ctx, x, hit, hw * (1 + .45 * age), hh * (1 + .45 * age), drum, 1, n.part); ctx.globalAlpha = 1; }
           continue;
         }
-        // missed (or passed over): dimmed at once and faded out just past the line
-        const gone = j >= 2 || (j === 0 && n.t < now - WINDOW);
-        const fadeIn = clamp((y - top) / ((hit - top) * .1), 0, 1);
-        const a = (gone ? .45 * fading(now - n.t - WINDOW) : fadeIn) * join;
-        if (a <= 0) continue;
-        ctx.globalAlpha = a;
-        if (pass === 0) { if (long) tail(ctx, x, y, Math.max(yEnd, top - 40), hw, gone ? 'dim' : 'live', n.part); }
-        else head(ctx, x, y, hw, hh, drum, 0, n.part);
-        ctx.globalAlpha = 1;
+        // a short hit flares on the line and is gone
+        const age = (ms - hitAt[i]) / 170;
+        if (pass === 1 && age < 1) { ctx.globalAlpha = 1 - age; head(ctx, x, hit, hw * (1 + .45 * age), hh * (1 + .45 * age), drum, 1, n.part); ctx.globalAlpha = 1; }
+        continue;
       }
+      // missed (or passed over): dimmed at once and faded out just past the line
+      const gone = j >= 2 || (j === 0 && n.t < now - WINDOW);
+      const fadeIn = clamp((y - top) / ((hit - top) * .1), 0, 1);
+      const a = (gone ? .45 * fading(now - n.t - WINDOW) : fadeIn) * join;
+      if (a <= 0) continue;
+      ctx.globalAlpha = a;
+      if (pass === 0) { if (long) tail(ctx, x, y, Math.max(yEnd, top - 40), hw, gone ? 'dim' : 'live', n.part); }
+      else head(ctx, x, y, hw, hh, drum, 0, n.part);
+      ctx.globalAlpha = 1;
+    }
 
-      // rings where notes were struck: flat on the floor, so the perspective lays them down
-      for (const r of rings) {
-        const e = (ms - r.at) / 360;
-        if (e >= 1 || !inRail(r.lane)) continue;
-        const q = 1 - Math.pow(1 - e, 3), x = laneX(r.lane), rad = g.markWidth * (.25 + .6 * q);
-        ctx.beginPath(); ctx.arc(x, hit, rad, 0, Math.PI * 2);
-        ctx.lineWidth = (1.6 * (1 - e) + .2) * k;
-        if (nt) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(241,221,168,${.9 * (1 - e)})`; }
-        else ctx.strokeStyle = `rgba(47,134,232,${1 - e})`;
-        ctx.stroke();
-        if (r.big) { ctx.beginPath(); ctx.arc(x, hit, rad * .62, 0, Math.PI * 2); ctx.lineWidth = .6 * k * (1 - e); ctx.strokeStyle = nt ? `rgba(255,243,238,${.8 * (1 - e)})` : `rgba(255,255,255,${1 - e})`; ctx.stroke(); }
-        ctx.globalCompositeOperation = 'source-over';
-      }
-      if (nt) {
-        // notes come out of the glass just under the rose window, as they do on the stage
-        ctx.globalCompositeOperation = 'destination-out';
-        const fl = 58 * k, fg = ctx.createLinearGradient(0, top, 0, top + fl);
-        fg.addColorStop(0, 'rgba(0,0,0,1)'); fg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = fg; ctx.fillRect(c.x - 4, top, c.w + 8, fl);
-        ctx.fillStyle = '#000'; ctx.fillRect(c.x - 4, c.y - 40, c.w + 8, top - c.y + 40.5);
-        ctx.globalCompositeOperation = 'source-over';
-      }
-      ctx.restore();
+    // rings where notes were struck: flat on the floor, so the perspective lays them down
+    for (const r of rings) {
+      const e = (ms - r.at) / 360;
+      if (e >= 1) continue;
+      const q = 1 - Math.pow(1 - e, 3), x = laneX(r.lane), rad = lw * (.25 + .6 * q);
+      ctx.beginPath(); ctx.arc(x, hit, rad, 0, Math.PI * 2);
+      ctx.lineWidth = (1.6 * (1 - e) + .2) * k;
+      if (nt) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(241,221,168,${.9 * (1 - e)})`; }
+      else ctx.strokeStyle = `rgba(47,134,232,${1 - e})`;
+      ctx.stroke();
+      if (r.big && !nt) { ctx.beginPath(); ctx.arc(x, hit, rad * .62, 0, Math.PI * 2); ctx.lineWidth = .6 * k * (1 - e); ctx.strokeStyle = `rgba(255,255,255,${1 - e})`; ctx.stroke(); }
+      ctx.globalCompositeOperation = 'source-over';
     }
     while (rings.length && ms - rings[0].at > 400) rings.shift();
+
+    if (nt) {
+      // notes come out of the glass just under the rose window, as they do on the stage
+      ctx.globalCompositeOperation = 'destination-out';
+      const fl = 58 * k, fg = ctx.createLinearGradient(0, top, 0, top + fl);
+      fg.addColorStop(0, 'rgba(0,0,0,1)'); fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg; ctx.fillRect(c.x - 4, top, c.w + 8, fl);
+      ctx.fillStyle = '#000'; ctx.fillRect(c.x - 4, c.y - 40, c.w + 8, top - c.y + 40.5);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
   }
 
   /* ---------- the layer over everything: sparks, judgement, combo (upright, in stage units) ---------- */
@@ -928,7 +836,7 @@
       ctx.restore();
     }
     if (hm <= 0) return;
-    const mid = proj(G.c.cx, hitNow), big = L.compact ? .72 : 1;
+    const mid = proj(G.lx0 + G.lw * LANES / 2, hitNow), big = L.compact ? .72 : 1;
     // the last judgement, just above the line
     if (judge && ms - judge.at < 560) {
       const age = ms - judge.at, a = age < 380 ? 1 : 1 - (age - 380) / 180;
@@ -972,7 +880,7 @@
     }
     // the combo, high on the highway
     if (combo >= 2 && !ended) {
-      const c = proj(G.c.cx, G.top + (hitNow - G.top) * .3), bump = 1 + .14 * Math.max(0, 1 - (ms - comboAt) / 140);
+      const c = proj(G.lx0 + G.lw * LANES / 2, G.top + (hitNow - G.top) * .3), bump = 1 + .14 * Math.max(0, 1 - (ms - comboAt) / 140);
       ctx.save(); ctx.globalAlpha = hm * .92; ctx.translate(c.x, c.y); ctx.scale(bump, bump); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       if (nt) {
         ctx.font = `600 ${62 * big}px ${F.gar}`;
@@ -1000,7 +908,7 @@
     } else if (!transport.playing && m >= 1) {
       // waiting to start (coming in after the results have gone)
       const fi = leaving ? smooth(seg(ms - leaving.at, 180, 480)) : 1;
-      const c = proj(G.c.cx, G.top + (hitNow - G.top) * .56), a = (.7 + .3 * Math.sin(ms / 420)) * fi;
+      const c = proj(G.lx0 + G.lw * LANES / 2, G.top + (hitNow - G.top) * .56), a = (.7 + .3 * Math.sin(ms / 420)) * fi;
       const txt = coarse ? i18n.t('playStartTouch') : i18n.t('playStart', { keys: keys.codes.map(keyLabel).join(' ') });
       ctx.save(); ctx.globalAlpha = hm * a; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       if (nt) {
@@ -1027,14 +935,13 @@
     if (q.x < g.R.x || q.x > g.R.x + g.R.w || q.y < g.R.y || q.y > g.R.y + g.R.h) return 'off';
     // (beside the lanes, on the rim, counts for the lane nearest it)
     if (q.y < g.top + (hitNow - g.top) * .3) return null;
-    const position = lanePosition(g.highway, q.x);
-    return position === null ? null : clamp(Math.floor(position), 0, lanes - 1);
+    return clamp(Math.floor((q.x - g.lx0) / g.lw), 0, LANES - 1);
   }
   function pdown(e: PointerEvent) {
     if (m < 1 || dir < 0) return;
     const l = laneAt(e);
     if (l === 'off') { close(); return; }
-    if (ended && (!G.split || l !== null)) { e.preventDefault(); dismiss(); return; }
+    if (ended) { e.preventDefault(); dismiss(); return; }
     if (l === null) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -1055,9 +962,8 @@
     for (const ev of evs.length ? evs : [e]) {
       const q = unproj((ev.clientX - r.left) / L.s, (ev.clientY - r.top) / L.s);
       if (q.x < g.R.x || q.x > g.R.x + g.R.w || q.y < g.R.y || q.y > g.R.y + g.R.h) continue;
-      const x = lanePosition(g.highway, q.x);
-      if (x === null) continue;
-      while (x > l + 1 + SLIDE && l < lanes - 1) l = slide(e.pointerId, l, l + 1);
+      const x = (q.x - g.lx0) / g.lw;
+      while (x > l + 1 + SLIDE && l < LANES - 1) l = slide(e.pointerId, l, l + 1);
       while (x < l - SLIDE && l > 0) l = slide(e.pointerId, l, l - 1);
     }
   }
@@ -1076,11 +982,7 @@
   }
 
   async function start() { dismiss(); await engine.unlock(); if (!transport.playing) await transport.play(); }
-  function toggle() {
-    if (ended) dismiss();
-    else if (transport.playing) { clearSettingsHint(); transport.pause(); }
-    else void start();
-  }
+  function toggle() { if (ended) dismiss(); else if (transport.playing) transport.pause(); else void start(); }
   /** a lane pressed while paused plays the song and counts as that lane's press at the moment it starts, so a note on
       the very first beat can be hit */
   async function startWith(lane: number) {
@@ -1092,14 +994,14 @@
   /** the lane whose key is being changed (the panel's key row, on a computer): the next key pressed becomes its key */
   let binding = $state<number | null>(null);
   function onkeydown(e: KeyboardEvent) {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLSelectElement) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (binding !== null) {
       e.preventDefault();
       if (e.key === 'Escape') binding = null;
       else if (!e.repeat && keys.can(e.code)) {
         keys.set(binding, e.code); binding = null;
         // a lane held down meanwhile would never hear its key come up
-        for (let i = 0; i < lanes; i++) if (down[i]) release(i);
+        for (let i = 0; i < LANES; i++) if (down[i]) release(i);
       }
       return;
     }
@@ -1129,7 +1031,7 @@
   function onkeyup(e: KeyboardEvent) { keysDown.delete(e.code); const l = keys.lane(e.code); if (l >= 0) release(l); }
   /** the keys down (by code); a key let go while the page was away never comes up, so leaving forgets them */
   const keysDown = new Set<string>();
-  function onblur() { keysDown.clear(); for (let i = 0; i < lanes; i++) if (down[i] && ![...pointers.values()].includes(i)) release(i); }
+  function onblur() { keysDown.clear(); for (let i = 0; i < LANES; i++) if (down[i] && ![...pointers.values()].includes(i)) release(i); }
   /** a click anywhere but the key row stops waiting for a key */
   function anyDown(e: PointerEvent) { if (binding !== null && !(e.target as Element | null)?.closest?.('.keys')) binding = null; }
 
@@ -1221,7 +1123,7 @@
         }
         next++;
       }
-      for (let l = 0; l < lanes; l++) {
+      for (let l = 0; l < LANES; l++) {
         const target = down[l] ? 1 : 0;
         env[l] += (target - env[l]) * (1 - Math.exp(-dt / (target ? .04 : .2)));
         flash[l] *= Math.exp(-dt / .16);
@@ -1230,7 +1132,7 @@
       }
       if (ended && m >= 1 && dir >= 0) {
         const e = ms - ended.at;
-        for (let l = 0; l < lanes; l++) if (!swept[l] && e >= 70 * l) { swept[l] = 1; flash[l] = 1; burst(l, false, true); }
+        for (let l = 0; l < LANES; l++) if (!swept[l] && e >= 70 * l) { swept[l] = 1; flash[l] = 1; burst(l, false, true); }
       }
       if (dur > 0) fillEl.style.transform = `scaleX(${clamp(seen / dur, 0, 1)})`;
       if (Math.floor(seen) !== sec) sec = Math.floor(seen);
@@ -1250,7 +1152,7 @@
         glow.style.opacity = String(smooth(seg(m, .3, 1)));
         hud.style.opacity = String(smooth(seg(m, .7, 1)));
         hud.toggleAttribute('data-interactive', m >= 1 && dir >= 0);
-        const c = proj(G.c.cx, G.top + (G.hit1 - G.top) * .2);
+        const c = proj(G.lx0 + G.lw * LANES / 2, G.top + (G.hit1 - G.top) * .2);
         glow.style.transform = `translate(${c.x}px, ${c.y}px)`;
         if (warp) {
           const cw = Math.round(L.W * RES), ch = Math.round(L.H * RES), hw = warp.canvas;
@@ -1290,7 +1192,6 @@
     };
     raf = requestAnimationFrame(loop);
     return () => {
-      window.clearTimeout(settingsHintTimer);
       perf?.dispose();
       if (savedIR && engine.bus?.convolver.buffer === null) engine.bus.convolver.buffer = savedIR;
       root.classList.remove('ut-perf-stage-off');
@@ -1310,16 +1211,6 @@
 
 <svelte:window {onkeydown} {onkeyup} {onblur} onpointerdowncapture={anyDown} />
 
-{#snippet lockedSetting(setting: LockedSetting, label: string)}
-  {#if transport.playing}
-    <button class="choice-lock" type="button" aria-label={label + ' · ' + i18n.t('pausePlaySettings')}
-      onclick={() => showSettingsHint(setting)} onkeydown={handleSettingsHintKey}></button>
-  {/if}
-  <span class="choice-hint" role="status">
-    {#if transport.playing && settingsHint === setting}<span>{i18n.t('pausePlaySettings')}</span>{/if}
-  </span>
-{/snippet}
-
 <div class="scrim" class:night bind:this={scrim}></div>
 <div class="glow" class:night bind:this={glow}></div>
 <!-- the shared WebGL canvas (warp.ts) goes in here -->
@@ -1338,9 +1229,8 @@
   </div>
 {/if}
 <div class="input" bind:this={inputEl} role="application" aria-label={i18n.t('playMode')} onpointerdown={pdown} onpointermove={pmove} onpointerup={pup} onpointercancel={pup} oncontextmenu={(e) => e.preventDefault()}></div>
-<div class="hud" class:night class:compact={L.compact} class:focused={wide && transport.playing} bind:this={hud}
-  style="--x:{L.compact ? L.safe.l + 22 : 58}px;--y:{wide ? (L.compact ? 22 : 36) : L.compact ? 62 : 96}px">
-  <div class="who" hidden={wide && transport.playing}>
+<div class="hud" class:night class:compact={L.compact} bind:this={hud} style="--x:{L.compact ? L.safe.l + 22 : 58}px;--y:{L.compact ? 62 : 96}px">
+  <div class="who">
     {#if multi}
       <div class="chips">
         {#each PS as p (p.index)}<PartChip icon={p.data.icon} color={partColor(theme.pal, p.data.color)} size={L.compact ? 24 : 30} />{/each}
@@ -1380,67 +1270,44 @@
       <div class="track"><div class="fill" bind:this={fillEl}></div></div>
     </div>
   </div>
-  <div class="settings" hidden={wide && transport.playing}>
-    {#if !coarse}
-      <!-- Click a lane, then press the key to use for it. -->
-      <div class="keys" role="group" aria-label={i18n.t('playKeys')} title={i18n.t('keysHint')}>
-        <div class="keys-head">
-          <span class="kl">{i18n.t('playKeys')}</span>
-          {#if binding !== null}<span class="kx">{i18n.t('keysPress')}</span>
-          {:else if keys.custom}<button class="kx reset" onclick={() => keys.reset()}>{i18n.t('keysReset')}</button>{/if}
-        </div>
-        <div class="caps">
-          {#each keys.codes as c, l (l)}
-            <button class="cap" class:second-hand={l === handWidth} class:on={binding === l} aria-pressed={binding === l} aria-label="{i18n.t('keysLane', { n: l + 1 })}: {keyLabel(c)}"
-              onclick={() => (binding = binding === l ? null : l)}>{binding === l ? '' : keyLabel(c)}</button>
-          {/each}
-        </div>
+  {#if !coarse}
+    <!-- the six keys: click one, then press the key to use instead -->
+    <div class="keys" role="group" aria-label={i18n.t('playKeys')} title={i18n.t('keysHint')}>
+      <div class="keys-head">
+        <span class="kl">{i18n.t('playKeys')}</span>
+        {#if binding !== null}<span class="kx">{i18n.t('keysPress')}</span>
+        {:else if keys.custom}<button class="kx reset" onclick={() => keys.reset()}>{i18n.t('keysReset')}</button>{/if}
+      </div>
+      <div class="caps">
+        {#each keys.codes as c, l (l)}
+          <button class="cap" class:on={binding === l} aria-pressed={binding === l} aria-label="{i18n.t('keysLane', { n: l + 1 })}: {keyLabel(c)}"
+            onclick={() => (binding = binding === l ? null : l)}>{binding === l ? '' : keyLabel(c)}</button>
+        {/each}
+      </div>
+    </div>
+  {/if}
+  <!-- a sound of its own on a hit: off, 1, 2 or 3 (each heard as it is picked), and while one is on, its volume -->
+  <div class="exact" title={i18n.t('keySoundsHint')}>
+    <span class="kl">{i18n.t('keySounds')}</span>
+    <Seg items={hitItems} value={String(playopts.hitSound)} onchange={(v) => pickHit(+v)} h={22} fs={night ? 13 : 11} pad={7} label={i18n.t('keySounds')} />
+    {#if playopts.hitSound}
+      <div class="vol" role="slider" tabindex="-1" aria-label={i18n.t('keySoundsVol')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(playopts.hitVol * 100)} title={i18n.t('keySoundsVol')}
+        onpointerdown={volDown} onpointermove={(e) => { if (volDrag) volAt(e); }} onpointerup={volUp} onpointercancel={volUp}>
+        <div class="vt"><div class="vf" style="width:{playopts.hitVol * 100}%"></div></div>
+        <div class="vk" style="left:calc(6px + {playopts.hitVol} * (100% - 12px))"></div>
       </div>
     {/if}
-    <div class="lane-choice">
-      <label class="kl" for="play-lane-count">{i18n.t('laneCount')}</label>
-      <select id="play-lane-count" value={lanes} onchange={handleLaneCount} disabled={transport.playing}>
-        {#each LANE_COUNTS as count (count)}<option value={count}>{count}K</option>{/each}
-      </select>
-      {@render lockedSetting('lanes', i18n.t('laneCount'))}
-    </div>
-    <div class="lane-choice">
-      <label class="kl" for="play-lane-layout">{i18n.t('highwayStyle')}</label>
-      <select id="play-lane-layout" value={playopts.highwayStyle} onchange={handleHighwayStyle} disabled={transport.playing}>
-        <option value="classic">{i18n.t('highwayClassic')}</option>
-        <option value="split">{i18n.t('highwaySplit')}</option>
-      </select>
-      {@render lockedSetting('layout', i18n.t('highwayStyle'))}
-    </div>
-    {#if canSeparateHands}
-      <div class="exact">
-        <span class="kl">{i18n.t('pianoHands')}</span>
-        <Toggle on={playopts.separateHands} label={i18n.t('pianoHands')} onchange={setSeparateHands} />
-      </div>
-    {/if}
-    <!-- a sound of its own on a hit: off, 1, 2 or 3 (each heard as it is picked), and while one is on, its volume -->
-    <div class="exact" title={i18n.t('keySoundsHint')}>
-      <span class="kl">{i18n.t('keySounds')}</span>
-      <Seg items={hitItems} value={String(playopts.hitSound)} onchange={(v) => pickHit(+v)} h={22} fs={night ? 13 : 11} pad={7} label={i18n.t('keySounds')} />
-      {#if playopts.hitSound}
-        <div class="vol" role="slider" tabindex="-1" aria-label={i18n.t('keySoundsVol')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(playopts.hitVol * 100)} title={i18n.t('keySoundsVol')}
-          onpointerdown={volDown} onpointermove={(e) => { if (volDrag) volAt(e); }} onpointerup={volUp} onpointercancel={volUp}>
-          <div class="vt"><div class="vf" style="width:{playopts.hitVol * 100}%"></div></div>
-          <div class="vk" style="left:calc(6px + {playopts.hitVol} * (100% - 12px))"></div>
-        </div>
-      {/if}
-    </div>
-    <svg class="spd" width="200" height="32" aria-label={i18n.t('speedLabel')}><SpeedControl L={speedL} /></svg>
-    <!-- the song as written, whatever is pressed -->
-    <div class="exact" title={i18n.t('exactHint')}>
-      <span class="kl">{i18n.t('exact')}</span>
-      <Toggle on={playopts.exact} label={i18n.t('exact')} onchange={setExact} />
-    </div>
-    <!-- quick runs and rolled chords as one press, or every note its own -->
-    <div class="exact" title={i18n.t('simplifyHint')}>
-      <span class="kl">{i18n.t('simplify')}</span>
-      <Toggle on={playopts.simplify} label={i18n.t('simplify')} onchange={setSimplify} />
-    </div>
+  </div>
+  <svg class="spd" width="200" height="32" aria-label={i18n.t('speedLabel')}><SpeedControl L={speedL} /></svg>
+  <!-- the song as written, whatever is pressed -->
+  <div class="exact" title={i18n.t('exactHint')}>
+    <span class="kl">{i18n.t('exact')}</span>
+    <Toggle on={playopts.exact} label={i18n.t('exact')} onchange={setExact} />
+  </div>
+  <!-- quick runs and rolled chords as one press, or every note its own -->
+  <div class="exact" title={i18n.t('simplifyHint')}>
+    <span class="kl">{i18n.t('simplify')}</span>
+    <Toggle on={playopts.simplify} label={i18n.t('simplify')} onchange={setSimplify} />
   </div>
 </div>
 
@@ -1470,32 +1337,9 @@
     background: linear-gradient(90deg, rgba(246, 249, 253, .94) 62%, rgba(246, 249, 253, 0));
     -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 64px), transparent);
   }
-  .hud:global([data-interactive]) :global(:is(button, select, label, [role="button"], [role="slider"])) { pointer-events: auto; }
+  .hud:global([data-interactive]) :global(:is(button, [role="button"], [role="slider"])) { pointer-events: auto; }
   .hud.night::before { background: linear-gradient(90deg, rgba(7, 5, 9, .9) 62%, rgba(7, 5, 9, 0)); }
   .hud.compact::before { width: calc(var(--x) + 270px); }
-  .hud.focused::before { display: none; }
-  .hud.focused { gap: 10px; }
-  .focused .prog { width: 152px; }
-  .settings { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; }
-  .compact .settings { gap: 10px; }
-  .who[hidden], .settings[hidden] { display: none; }
-  .lane-choice { position: relative; display: flex; align-items: center; gap: 12px; }
-  .lane-choice .kl { min-width: 7em; }
-  .lane-choice select {
-    min-height: 27px; min-width: 64px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: 6px;
-    background: var(--surface); color: var(--ink); font: 700 13px/1 var(--f-sans);
-  }
-  .night .lane-choice select { border-radius: 0; }
-  .lane-choice select:disabled { opacity: .6; }
-  .choice-lock { position: absolute; inset: 0; border-radius: 6px; background: transparent; cursor: help; }
-  .choice-lock:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .choice-hint { position: absolute; z-index: 1; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); pointer-events: none; }
-  .choice-hint > span {
-    display: block; padding: 6px 9px; border: 1px solid var(--hair); border-radius: 6px;
-    background: var(--surface); color: var(--ink); box-shadow: 0 3px 12px rgba(28,32,48,.17);
-    font: 700 12px/1.4 var(--f-sans); white-space: nowrap;
-  }
-  .night .choice-hint > span { border-radius: 0; }
   .who { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .tx { display: flex; flex-direction: column; min-width: 0; }
   .chips { display: flex; gap: 6px; flex: none; }
@@ -1525,7 +1369,7 @@
   .night .fill { background: #D8B46A; }
   .spd { overflow: visible; margin-top: -6px; }
   .exact { display: flex; align-items: center; gap: 12px; margin-top: -8px; white-space: nowrap; }
-  /* The center gap matches the two groups on the highway. */
+  /* the key row: set like the note speed's label, then six small caps (a gap between the hands) */
   .keys { display: grid; gap: 6px; margin-top: -4px; white-space: nowrap; }
   .keys-head { display: flex; align-items: baseline; gap: 10px; }
   .kl { font: 700 12px/1 var(--f-sans); letter-spacing: 1.5px; color: var(--muted); }
@@ -1534,7 +1378,7 @@
     width: 20px; height: 22px; padding: 0; border-radius: 5px; font: 800 11px/1 var(--f-sans); color: var(--ink);
     background: #FFFFFF; box-shadow: inset 0 0 0 1.3px var(--muted); cursor: pointer; transition: color .15s, background .15s, box-shadow .15s;
   }
-  .cap.second-hand { margin-left: 6px; }
+  .cap:nth-child(4) { margin-left: 6px; }
   /* the key sounds' volume: a short slot, filled to the level, with a round cap (a square one by night) */
   .vol { position: relative; width: 64px; height: 20px; flex: none; cursor: pointer; touch-action: none; }
   .vt { position: absolute; left: 6px; right: 6px; top: 8.5px; height: 3px; border-radius: 2px; background: #D5DCE6; overflow: hidden; }

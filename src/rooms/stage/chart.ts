@@ -1,10 +1,8 @@
 import type { Part } from '../../lib/music/song';
 import { drumColumn } from '../../lib/music/theory';
 import { lowerBound } from '../../lib/util';
-import { DEFAULT_LANE_COUNT, type LaneCount } from './lanes';
-import { handOfPart, splitHands, supportsHandSeparation } from './hands';
 
-/* play mode's chart: a part's notes laid onto the selected lanes (six by default).
+/* play mode's chart: a part's notes laid onto six lanes (S D F · J K L).
    pitched parts follow the tune's shape, not its scale degrees: within each stretch of a few seconds the higher notes
    sit further right, and a line that climbs moves right (it never wraps round to the left edge as an octave fold
    would). notes struck together are one chart note (a wide chord, two). drums go by sound: kick, snare, toms, hats,
@@ -22,7 +20,7 @@ import { handOfPart, splitHands, supportsHandSeparation } from './hands';
    only when that leaves it long enough to feel held (`HOLD`), so notes a beat apart at a brisk tempo are all taps;
    a part can mark stretches by hand (its `holds`, ticks) where a note written that long is held anyway, to just
    before the next one.
-   several parts at once (multi-track play) share the lanes. by default each part spreads across them as it would
+   several parts at once (multi-track play) share the six lanes. by default each part spreads over all six as it would
    on its own; they are merged, the melody first, and a note whose lane is taken moves to the nearest free one (nearer
    the middle first) before it is left to the band. or (`split`) each gets a band of them, by register (drums at the
    left, then low to high), so two parts are two hands (S D F, J K L), three get two lanes each, and more overlap a
@@ -34,6 +32,9 @@ import { handOfPart, splitHands, supportsHandSeparation } from './hands';
    then fall between the other's, on the lanes it had). a part is charted inside its band as it would be on its own; then the parts are merged, the melody first,
    and a note that would land on a taken lane, a step after another note (too close to play), or a fourth key at once
    is left to the band, which plays it on time. */
+export const LANES = 6;
+export const LANE_KEYS = ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK', 'KeyL'];
+
 export interface ChartNote {
   /** the song's part it comes from */
   part: number;
@@ -52,6 +53,7 @@ export interface ChartNote {
   after: { i: number; dt: number; pitch: number; vel: number; dur: number }[];
 }
 
+const NEAR = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5];
 const TOGETHER = .03, MIN_GAP = .1, LANE_GAP = .14, LOOK = 3, HOLD_GAP = .15;
 /** a hold at least this long (seconds); one the part marks, at least `HELD` */
 export const HOLD = .42;
@@ -63,40 +65,20 @@ export interface Band { a: number; w: number }
 /** a drum's column (kick, snare, toms, hats, cymbals, hand percussion) in a band of three lanes, or of two */
 const DRUMS3 = [0, 1, 1, 2, 2, 1], DRUMS2 = [0, 1, 0, 1, 1, 1];
 
-function nearby(lane: number, band: Band, direction: number): number[] {
-  const lanes: number[] = [];
-  for (let distance = 1; distance < band.w; distance++) {
-    const a = lane + distance * direction, b = lane - distance * direction;
-    if (a >= band.a && a < band.a + band.w) lanes.push(a);
-    if (b >= band.a && b < band.a + band.w) lanes.push(b);
-  }
-  return lanes;
-}
-
-function onsets(p: Part, indices: readonly number[]): number[][] {
+export function buildChart(p: Part, band: Band = { a: 0, w: LANES }, simplify = true): { notes: ChartNote[]; skip: Set<number> } {
+  const { a: A, w: Wd } = band;
+  const drumLane = (n: number) => { const c = drumColumn(n); return A + (Wd >= LANES ? c : Wd >= 3 ? DRUMS3[c] : DRUMS2[c]); };
   const groups: number[][] = [];
-  for (const i of indices) {
+  for (let i = 0; i < p.n; i++) {
     const g = groups[groups.length - 1];
     if (g && p.start[i] - p.start[g[0]] <= TOGETHER) g.push(i); else groups.push([i]);
   }
-  return groups;
-}
-
-export function buildChart(p: Part, band: Band = { a: 0, w: DEFAULT_LANE_COUNT }, simplify = true, indices = Array.from(p.pitch.keys())): { notes: ChartNote[]; skip: Set<number> } {
-  const { a: A, w: Wd } = band;
-  const drumLane = (n: number) => {
-    const c = drumColumn(n);
-    if (Wd === 2) return A + DRUMS2[c];
-    if (Wd >= 3 && Wd < DEFAULT_LANE_COUNT) return A + DRUMS3[c];
-    return A + Math.round(c * (Wd - 1) / 5);
-  };
-  const groups = onsets(p, indices);
   const out: ChartNote[] = [];
   const make = (idx: number[], lane: number): ChartNote => ({
     part: p.index, t: p.start[idx[0]], end: Math.max(...idx.map(i => p.start[i] + p.dur[i])), hold: 0, long: false, held: false, lane,
     notes: idx, pitches: idx.map(i => p.pitch[i]), vels: idx.map(i => p.vel[i]), durs: idx.map(i => p.dur[i]), after: []
   });
-  const laneFree = new Float64Array(A + Wd).fill(-1e9);
+  const laneFree = new Float64Array(LANES).fill(-1e9);
   let lastT = -1e9;
   if (p.drums) {
     for (const g of groups) {
@@ -132,7 +114,7 @@ export function buildChart(p: Part, band: Band = { a: 0, w: DEFAULT_LANE_COUNT }
       if (t - laneFree[lane] < LANE_GAP) {
         if (simplify) continue;
         const dir = top >= prevTop ? 1 : -1;
-        const alt = nearby(lane, band, dir).find(l => t - laneFree[l] >= LANE_GAP);
+        const alt = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5].map(d => lane + d * dir).find(l => l >= A && l < A + Wd && t - laneFree[l] >= LANE_GAP);
         if (alt === undefined) continue;
         lane = alt;
       }
@@ -166,7 +148,7 @@ export function buildChart(p: Part, band: Band = { a: 0, w: DEFAULT_LANE_COUNT }
   if (!p.drums) {
     // what was left off goes with the last chart note before it (never more than a lane's gap back)
     let k = -1;
-    for (const i of indices) {
+    for (let i = 0; i < p.n; i++) {
       if (skip.has(i)) continue;
       while (k + 1 < out.length && out[k + 1].t <= p.start[i] + 1e-6) k++;
       if (k < 0 || p.start[i] - out[k].t > LANE_GAP + .01) continue;
@@ -177,14 +159,13 @@ export function buildChart(p: Part, band: Band = { a: 0, w: DEFAULT_LANE_COUNT }
   return { notes: out, skip };
 }
 
-/** The bands for several parts, ordered by register with drums at the left. */
-export function bands(parts: Part[], laneCount: LaneCount = DEFAULT_LANE_COUNT): Map<number, Band> {
+/** the bands for several parts: by register, drums at the left; each as wide as the lanes allow, two at least */
+export function bands(parts: Part[]): Map<number, Band> {
   const out = new Map<number, Band>(), n = parts.length;
   const median = (p: Part) => { const ps = Array.from(p.pitch).sort((a, b) => a - b); return ps.length ? ps[ps.length >> 1] : 60; };
   const order = parts.map(p => ({ p, k: p.drums ? -1 : median(p) })).sort((a, b) => a.k - b.k || a.p.index - b.p.index);
-  const minWidth = laneCount < 6 ? 1 : 2;
-  const w = n <= 1 ? laneCount : Math.max(minWidth, Math.floor(laneCount / n));
-  order.forEach(({ p }, i) => out.set(p.index, { a: n <= 1 ? 0 : Math.round(i * (laneCount - w) / (n - 1)), w }));
+  const w = n <= 1 ? LANES : Math.max(2, Math.floor(LANES / n));
+  order.forEach(({ p }, i) => out.set(p.index, { a: n <= 1 ? 0 : Math.round(i * (LANES - w) / (n - 1)), w }));
   return out;
 }
 
@@ -236,35 +217,17 @@ export function stretches(parts: Part[]): { t: number; on: number[] }[] {
 
 /** one chart for several parts (see above); `most` keys pressed at once at most; `simplify` as for one part (a part's
     own notes are then never too close to each other, only to another part's); `split`: a band of lanes each */
-export function buildCharts(parts: Part[], most = 3, simplify = true, split = false, options: { laneCount?: LaneCount; separateHands?: boolean } = {}): { notes: ChartNote[]; skip: Map<number, Set<number>> } {
-  const { laneCount = DEFAULT_LANE_COUNT, separateHands = false } = options;
-  const full = { a: 0, w: laneCount }, half = laneCount / 2;
-  if (separateHands && supportsHandSeparation(parts)) {
-    const left = { a: 0, w: half }, right = { a: half, w: half };
-    if (parts.length > 1) {
-      const assigned = new Map(parts.map(p => [p.index, handOfPart(p) === 'left' ? left : right]));
-      return assemble(parts, [{ t: 0, bands: assigned }], most, simplify, laneCount);
-    }
-    const p = parts[0], indices = Array.from(p.pitch.keys()), hand = handOfPart(p);
-    if (hand) {
-      const c = buildChart(p, hand === 'left' ? left : right, simplify);
-      return { notes: c.notes, skip: new Map([[p.index, c.skip]]) };
-    }
-    const pair = splitHands(p, onsets(p, indices));
-    const notes = [...buildChart(p, left, simplify, pair.left).notes, ...buildChart(p, right, simplify, pair.right).notes];
-    trimHolds(notes);
-    return mergeCharts(parts, new Map([[p.index, notes]]), most, simplify, laneCount);
-  }
-  if (parts.length === 1) { const c = buildChart(parts[0], full, simplify); return { notes: c.notes, skip: new Map([[parts[0].index, c.skip]]) }; }
-  if (!split) return assemble(parts, [{ t: 0, bands: new Map(parts.map(p => [p.index, full])) }], most, simplify, laneCount, true);
-  return assemble(parts, lanePlan(parts, most, simplify, laneCount), most, simplify, laneCount);
+export function buildCharts(parts: Part[], most = 3, simplify = true, split = false): { notes: ChartNote[]; skip: Map<number, Set<number>> } {
+  if (parts.length === 1) { const c = buildChart(parts[0], undefined, simplify); return { notes: c.notes, skip: new Map([[parts[0].index, c.skip]]) }; }
+  if (!split) return assemble(parts, [{ t: 0, bands: new Map(parts.map(p => [p.index, { a: 0, w: LANES }])) }], most, simplify, true);
+  return assemble(parts, lanePlan(parts, most, simplify), most, simplify);
 }
 
 /** several parts' bands from each time on: charted once with the bands of who plays, then those of who is heard */
-export function lanePlan(parts: Part[], most = 3, simplify = true, laneCount: LaneCount = DEFAULT_LANE_COUNT): { t: number; bands: Map<number, Band> }[] {
+export function lanePlan(parts: Part[], most = 3, simplify = true): { t: number; bands: Map<number, Band> }[] {
   const segs = stretches(parts), byIndex = new Map(parts.map(p => [p.index, p]));
-  const first = assemble(parts, segs.map(sg => ({ t: sg.t, bands: bands(sg.on.map(i => byIndex.get(i)!), laneCount) })), most, simplify, laneCount);
-  return byShare(parts, segs, first.notes, laneCount);
+  const first = assemble(parts, segs.map(sg => ({ t: sg.t, bands: bands(sg.on.map(i => byIndex.get(i)!)) })), most, simplify);
+  return byShare(parts, segs, first.notes);
 }
 
 /** under this share of a stretch's chart notes a part is out of the bands (its notes keep the lanes it had among
@@ -273,12 +236,12 @@ const WEAK = .15, MINOR = .4, WINDOW = 4;
 
 /** the bands by who is heard: each stretch cut into windows of about `WINDOW` seconds, the parts' shares of a first
     chart's notes in each; a change of bands lasts two windows at least (else the window keeps the bands before it) */
-function byShare(parts: Part[], segs: { t: number; on: number[] }[], notes: ChartNote[], laneCount: LaneCount): { t: number; bands: Map<number, Band> }[] {
+function byShare(parts: Part[], segs: { t: number; on: number[] }[], notes: ChartNote[]): { t: number; bands: Map<number, Band> }[] {
   const byIndex = new Map(parts.map(p => [p.index, p])), last = notes.length ? notes[notes.length - 1].t + 1 : 0;
   const wins: { t: number; bands: Map<number, Band>; key: string }[] = [];
   segs.forEach((sg, k) => {
     const end = Math.max(sg.t, k + 1 < segs.length ? segs[k + 1].t : last), n = Math.max(1, Math.round((end - sg.t) / WINDOW));
-    const all = bands(sg.on.map(i => byIndex.get(i)!), laneCount);
+    const all = bands(sg.on.map(i => byIndex.get(i)!));
     for (let j = 0; j < n; j++) {
       const a = sg.t + (end - sg.t) * j / n, b = sg.t + (end - sg.t) * (j + 1) / n;
       const count = new Map<number, number>(sg.on.map(i => [i, 0]));
@@ -288,13 +251,12 @@ function byShare(parts: Part[], segs: { t: number; on: number[] }[], notes: Char
       if (!strong.length) strong = sg.on;
       const bd = new Map(all);
       if (strong.length < sg.on.length || strong.length === 2) {
-        const own = bands(strong.map(i => byIndex.get(i)!), laneCount);
+        const own = bands(strong.map(i => byIndex.get(i)!));
         if (strong.length === 2) {
-          // The less active part gives up roughly a third of its half when there is room.
+          // two heard parts: the one with less of the chart gets two lanes, the other four
           const [lo, hi] = [...own].sort((x, y) => x[1].a - y[1].a).map(([i]) => i), share = count.get(lo)! / Math.max(1, count.get(lo)! + count.get(hi)!);
-          const narrow = Math.round(laneCount / 3);
-          const w = total < 6 ? laneCount / 2 : share < MINOR ? narrow : share > 1 - MINOR ? laneCount - narrow : laneCount / 2;
-          own.set(lo, { a: 0, w }); own.set(hi, { a: w, w: laneCount - w });
+          const w = total < 6 ? 3 : share < MINOR ? 2 : share > 1 - MINOR ? 4 : 3;
+          own.set(lo, { a: 0, w }); own.set(hi, { a: w, w: LANES - w });
         }
         for (const [i, b2] of own) bd.set(i, b2);
       }
@@ -308,7 +270,7 @@ function byShare(parts: Part[], segs: { t: number; on: number[] }[], notes: Char
 
 /** the parts charted in the bands they have from each time on (`plan`), and merged (see above); `shared`: a note whose
     lane is taken tries the others, nearest first */
-function assemble(parts: Part[], plan: { t: number; bands: Map<number, Band> }[], most: number, simplify: boolean, laneCount: LaneCount, shared = false): { notes: ChartNote[]; skip: Map<number, Set<number>> } {
+function assemble(parts: Part[], plan: { t: number; bands: Map<number, Band> }[], most: number, simplify: boolean, shared = false): { notes: ChartNote[]; skip: Map<number, Set<number>> } {
   // each part charted in the band it has in each stretch (a part charted once per band it gets), its notes taken
   // from the chart of the stretch they fall in; a note that already sounds with one before it is not taken again
   const byIndex = new Map(parts.map(p => [p.index, p]));
@@ -330,23 +292,17 @@ function assemble(parts: Part[], plan: { t: number; bands: Map<number, Band> }[]
     }
   });
   // where a part's band changes, its holds still stop short of its next note to play
-  for (const list of mine.values()) trimHolds(list);
-  return mergeCharts(parts, mine, most, simplify, laneCount, shared);
-}
-
-function trimHolds(list: ChartNote[]) {
-  list.sort((x, y) => x.t - y.t || x.lane - y.lane);
-  for (let i = list.length - 1, nextT = Infinity; i >= 0; i--) {
-    const c = list[i];
-    if (nextT < Infinity) { c.hold = Math.max(c.t, Math.min(c.hold, nextT - HOLD_GAP)); c.long = c.long && longOf(c); }
-    if (i > 0 && list[i - 1].t < c.t - TOGETHER) nextT = c.t;
+  for (const list of mine.values()) {
+    list.sort((x, y) => x.t - y.t || x.lane - y.lane);
+    for (let i = list.length - 1, nextT = Infinity; i >= 0; i--) {
+      const c = list[i];
+      if (nextT < Infinity) { c.hold = Math.max(c.t, Math.min(c.hold, nextT - HOLD_GAP)); c.long = c.long && longOf(c); }
+      if (i > 0 && list[i - 1].t < c.t - TOGETHER) nextT = c.t;
+    }
   }
-}
-
-function mergeCharts(parts: Part[], mine: Map<number, ChartNote[]>, most: number, simplify: boolean, laneCount: LaneCount, shared = false) {
   const charts = parts.map(p => ({ p, notes: mine.get(p.index)! })).sort((a, b) => rank(a.p) - rank(b.p) || a.p.index - b.p.index);
   // what is taken so far: every start time, and each lane's notes, in time order
-  const times: number[] = [], owner: number[] = [], lanes: ChartNote[][] = Array.from({ length: laneCount }, () => []);
+  const times: number[] = [], owner: number[] = [], lanes: ChartNote[][] = Array.from({ length: LANES }, () => []);
   const out: ChartNote[] = [];
   for (const { notes } of charts) for (const c of notes) {
     // a step after (or before) another note, or a fourth key at once
@@ -356,8 +312,7 @@ function mergeCharts(parts: Part[], mine: Map<number, ChartNote[]>, most: number
     if (close || together >= most) continue;
     // its lane is free: no note there within a lane's gap, and not under a held note there (shared lanes: or the nearest
     // free lane, nearer the middle first)
-    const tries = [c.lane];
-    if (shared) tries.push(...nearby(c.lane, { a: 0, w: laneCount }, c.lane < laneCount / 2 ? 1 : -1));
+    const tries = shared ? NEAR.map(d => c.lane + (c.lane < LANES / 2 ? d : -d)).filter(l => l >= 0 && l < LANES) : [c.lane];
     let free = -1, at = 0, ln: ChartNote[] = [];
     for (const l of tries) {
       ln = lanes[l]; at = lowerBound(ln.map(x => x.t), c.t);

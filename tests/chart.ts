@@ -3,85 +3,9 @@
    lanes), never puts a note on a lane still held, two notes a step apart (too close to play), or four keys at once. a part's
    passages marked for holds hold every note written long enough there, and none elsewhere. run: vite build -c vite.test.config.ts && node tests/out/chart.js */
 import fs from 'node:fs';
-import assert from 'node:assert/strict';
-import { Midi } from '@tonejs/midi';
-import { midiToSong } from '../src/lib/music/midi-import';
-import { preparePart, prepareSong } from '../src/lib/music/song';
+import { prepareSong } from '../src/lib/music/song';
 import { buildChart, buildCharts, lanePlan, type ChartNote } from '../src/rooms/stage/chart';
-import { highwayLayout, laneCenter, lanePosition } from '../src/rooms/stage/highway-layout';
-import { Timeline } from '../src/lib/music/timeline';
-import type { PartData, SongData } from '../src/lib/music/types';
-
-const timeline = new Timeline([[0, 120]], [[0, 4, 4]], 480);
-
-// A classic board fills the existing width; split mode has two hit regions and a real dead zone.
-const bounds = { x: 100, w: 200 };
-const classic = highwayLayout(bounds, 6, 10, 'classic', false);
-assert.equal(classic.rails.length, 1);
-assert.deepEqual([laneCenter(classic, 0), laneCenter(classic, 5)], [125, 275]);
-assert.equal(lanePosition(classic, 200), 3);
-for (const compact of [false, true]) for (const lanes of [2, 6, 10]) {
-  const split = highwayLayout(bounds, lanes, 10, 'split', compact);
-  assert.equal(split.rails.length, 2);
-  assert.ok(split.laneWidth >= bounds.w * (compact ? .70 : .64) / lanes, 'Split rails leave too little width for playable lanes');
-  assert.equal(lanePosition(split, 200), null);
-  const [left, right] = split.rails;
-  const gapStart = left.x + left.w + split.frame;
-  const gapEnd = right.x - split.frame;
-  assert.ok(Math.abs(gapEnd - gapStart - (compact ? 11 : 15)) < 1e-9);
-  assert.equal(lanePosition(split, gapStart + 1), null);
-  assert.equal(lanePosition(split, gapEnd - 1), null);
-  assert.ok(laneCenter(split, lanes / 2) - laneCenter(split, lanes / 2 - 1) > split.laneWidth);
-  for (let i = 0; i < lanes; i++) assert.equal(Math.floor(lanePosition(split, laneCenter(split, i))!), i);
-}
-
-function part(index: number, notes: number[], overrides: Partial<PartData> = {}) {
-  return preparePart({
-    id: `test-${index}`, role: 'piano', preset: 'piano', notes,
-    name: { zh: 'Piano', en: 'Piano' }, inst: { zh: 'Piano', en: 'Piano' }, tag: { day: '', night: '' }, icon: 'piano', color: index,
-    ...overrides
-  }, index, timeline);
-}
-
-// The same tune spans the chosen number of lanes. The existing 6K chart is still the default.
-const scale = part(0, [48, 52, 55, 60, 64, 67, 72, 76, 79, 84].flatMap((pitch, i) => [480 * i, 160, pitch, 90]));
-const legacy = buildCharts([scale], 3, false, false);
-assert.deepEqual(buildCharts([scale], 3, false, false, { laneCount: 6 }), legacy);
-for (const laneCount of [2, 4, 6, 8, 10] as const) {
-  const { notes } = buildCharts([scale], 3, false, false, { laneCount });
-  assert.equal(Math.min(...notes.map(n => n.lane)), 0);
-  assert.equal(Math.max(...notes.map(n => n.lane)), laneCount - 1);
-}
-
-// The right-hand line stays together below middle C while the bass also plays.
-const duet = part(0, [0, 160, 48, 90, 0, 160, 64, 90, 480, 160, 50, 90, 480, 160, 60, 90, 960, 160, 52, 90, 960, 160, 59, 90]);
-for (const laneCount of [2, 10] as const) {
-  const { notes, skip } = buildCharts([duet], 3, false, false, { laneCount, separateHands: true });
-  const identities = notes.flatMap(n => n.notes);
-  assert.deepEqual(identities.toSorted((a, b) => a - b), [0, 1, 2, 3, 4, 5]);
-  assert.equal(skip.get(0)?.size, 6);
-  assert.ok(notes.every(n => n.lane < laneCount / 2 ? n.notes.every(i => i % 2 === 0) : n.notes.every(i => i % 2 === 1)));
-}
-
-// Explicit track names can place notes on the opposite side to their pitch ranking.
-const namedLeft = part(0, [0, 160, 75, 90], { name: { zh: '左手', en: 'Left Hand' } });
-const namedRight = part(1, [0, 160, 55, 90], { name: { zh: '右手', en: 'Right Hand' } });
-const assigned = buildCharts([namedLeft, namedRight], 2, false, false, { laneCount: 2, separateHands: true });
-assert.deepEqual(assigned.notes.map(n => [n.part, n.lane]), [[0, 0], [1, 1]]);
-
-const midi = new Midi();
-for (const [title, pitch, channel] of [['Piano - Left Hand', 75, 0], ['Piano RH', 55, 1]] as const) {
-  const track = midi.addTrack();
-  track.name = title;
-  track.channel = channel;
-  track.addNote({ midi: pitch, ticks: 0, durationTicks: 160, velocity: .7 });
-}
-const imported = prepareSong(midiToSong(Uint8Array.from(midi.toArray()).buffer, 'hands.mid'));
-const importedChart = buildCharts(imported.parts, 2, false, false, { laneCount: 2, separateHands: true });
-assert.deepEqual(importedChart.notes.map(n => [n.lane, ...n.pitches]), [[0, 75], [1, 55]]);
-
-const drums = part(1, [0, 160, 38, 90], { role: 'drums', preset: 'kit' });
-assert.deepEqual(buildChart(drums, { a: 1, w: 1 }).notes.map(n => n.lane), [1]);
+import type { SongData } from '../src/lib/music/types';
 
 const DIR = 'src/data/songs';
 let bad = 0;

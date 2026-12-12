@@ -16,7 +16,6 @@
 
   let vw = $state(typeof innerWidth === 'number' ? innerWidth : 1440);
   let vh = $state(typeof innerHeight === 'number' ? innerHeight : 900);
-  let focusPlay = $state(false);
   const compact = $derived(vh < 560 || vw / vh > 2.05);
   const portrait = $derived(vw < vh && vw < 760);
   const inStudio = $derived(app.room === 'studio');
@@ -39,12 +38,12 @@
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onclick={releaseFocus} />
 
 <!-- the top bar comes first, so Tab reaches the rooms and the actions before the stage (it sits above it, z-index 20) -->
-<div hidden={focusPlay}><Chrome {compact} scale={chromeScale} dense={inStudio} /></div>
+<Chrome {compact} scale={chromeScale} dense={inStudio} />
 <main class="room" class:night={theme.night}>
   {#key app.room}
     <div class="scene" in:fade={{ duration: 320, delay: 60 }} out:fade={{ duration: 180 }}>
       {#if app.room === 'stage'}
-        <Stage onFocusPlay={(active) => (focusPlay = active)} />
+        <Stage />
       {:else}
         {#await studioRoom() then m}<m.default />{/await}
       {/if}

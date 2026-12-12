@@ -6,6 +6,10 @@
 #
 # After editing, rebuild (or deploy) for it to show on the site.
 
+2026-12-12
+- 优化演奏模式判定动画
+  Refined judgment animations in Play Mode
+
 2026-11-21
 - 线上版新增2首内置歌曲
   Added 2 built-in songs to the hosted site

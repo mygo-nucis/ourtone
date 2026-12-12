@@ -1,5 +1,3 @@
-import type { Hand } from './hand-label';
-
 export type Role = 'melody' | 'guitar' | 'piano' | 'bass' | 'drums' | 'other';
 export type Lang = 'zh' | 'en';
 export interface L10n { zh: string; en: string }
@@ -16,8 +14,6 @@ export interface PartData {
   color: number;
   /** flat runs of [tick, duration, pitch, velocity] */
   notes: number[];
-  /** An explicit hand label from the original MIDI track name. */
-  hand?: Hand;
   /** the studio mixer; absent means the automatic default mix */
   mix?: Mix;
   /** insert effects and macro knobs from the studio; absent means neutral */

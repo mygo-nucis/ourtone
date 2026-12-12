@@ -1,4 +1,4 @@
-import { DEFAULT_LANE_COUNT, LANE_COUNTS, LANE_KEYS, type LaneCount } from './lanes';
+import { LANE_KEYS } from './chart';
 
 /* play mode's six keys: S D F J K L unless the player has chosen others. they are kept as physical keys (KeyboardEvent
    code), so a keyboard layout's letters don't move them. only letters, digits and the plain punctuation keys can be
@@ -8,27 +8,20 @@ const SIGN: Record<string, string> = { Semicolon: ';', Quote: "'", Comma: ',', P
 export const keyLabel = (code: string) =>
   code.startsWith('Key') ? code.slice(3) : code.startsWith('Digit') ? code.slice(5) : code.startsWith('Numpad') ? code.slice(6) : SIGN[code] ?? code;
 
-function load(storageKey: string, defaults: readonly string[]): string[] {
+function load(): string[] {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-    if (Array.isArray(v) && v.length === defaults.length && v.every(c => typeof c === 'string' && OK.test(c)) && new Set(v).size === v.length) return v;
+    const v: unknown = JSON.parse(localStorage.getItem('ut-keys') ?? 'null');
+    if (Array.isArray(v) && v.length === LANE_KEYS.length && v.every(c => typeof c === 'string' && OK.test(c)) && new Set(v).size === v.length) return v;
   } catch { /* storage blocked, or nothing saved */ }
-  return [...defaults];
+  return [...LANE_KEYS];
 }
 
 class Keys {
-  codes = $state<string[]>([]);
-  private storageKey: string;
-  private defaults: readonly string[];
-  constructor(count: LaneCount) {
-    this.storageKey = count === DEFAULT_LANE_COUNT ? 'ut-keys' : `ut-keys-${count}`;
-    this.defaults = LANE_KEYS[count];
-    this.codes = load(this.storageKey, this.defaults);
-  }
+  codes = $state(load());
   /** the lane a key plays, or -1 */
   lane(code: string) { return this.codes.indexOf(code); }
   label(l: number) { return keyLabel(this.codes[l]); }
-  get custom() { return this.codes.some((c, i) => c !== this.defaults[i]); }
+  get custom() { return this.codes.some((c, i) => c !== LANE_KEYS[i]); }
   can(code: string) { return OK.test(code); }
   /** gives lane l the key; a lane that had it takes l's old one, so the six stay distinct */
   set(l: number, code: string) {
@@ -37,10 +30,9 @@ class Keys {
     c[l] = code;
     this.codes = c; this.save();
   }
-  reset() { this.codes = [...this.defaults]; this.save(); }
+  reset() { this.codes = [...LANE_KEYS]; this.save(); }
   private save() {
-    try { if (this.custom) localStorage.setItem(this.storageKey, JSON.stringify(this.codes)); else localStorage.removeItem(this.storageKey); } catch { /* storage blocked */ }
+    try { if (this.custom) localStorage.setItem('ut-keys', JSON.stringify(this.codes)); else localStorage.removeItem('ut-keys'); } catch { /* storage blocked */ }
   }
 }
-const layouts = new Map(LANE_COUNTS.map(count => [count, new Keys(count)]));
-export const keysFor = (count: LaneCount) => layouts.get(count)!;
+export const keys = new Keys();
