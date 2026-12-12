@@ -26,7 +26,11 @@ for (const compact of [false, true]) for (const lanes of [2, 6, 10]) {
   assert.ok(split.laneWidth >= bounds.w * (compact ? .70 : .64) / lanes, 'Split rails leave too little width for playable lanes');
   assert.equal(lanePosition(split, 200), null);
   const [left, right] = split.rails;
-  assert.ok(right.x - split.frame - (left.x + left.w + split.frame) >= (compact ? 20 : 29));
+  const gapStart = left.x + left.w + split.frame;
+  const gapEnd = right.x - split.frame;
+  assert.ok(Math.abs(gapEnd - gapStart - (compact ? 11 : 15)) < 1e-9);
+  assert.equal(lanePosition(split, gapStart + 1), null);
+  assert.equal(lanePosition(split, gapEnd - 1), null);
   assert.ok(laneCenter(split, lanes / 2) - laneCenter(split, lanes / 2 - 1) > split.laneWidth);
   for (let i = 0; i < lanes; i++) assert.equal(Math.floor(lanePosition(split, laneCenter(split, i))!), i);
 }

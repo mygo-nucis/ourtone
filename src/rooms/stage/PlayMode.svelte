@@ -1249,7 +1249,7 @@
         scrim.style.opacity = String(smooth(m));
         glow.style.opacity = String(smooth(seg(m, .3, 1)));
         hud.style.opacity = String(smooth(seg(m, .7, 1)));
-        hud.style.pointerEvents = m >= 1 && dir >= 0 ? 'auto' : 'none';
+        hud.toggleAttribute('data-interactive', m >= 1 && dir >= 0);
         const c = proj(G.c.cx, G.top + (G.hit1 - G.top) * .2);
         glow.style.transform = `translate(${c.x}px, ${c.y}px)`;
         if (warp) {
@@ -1381,6 +1381,22 @@
     </div>
   </div>
   <div class="settings" hidden={wide && transport.playing}>
+    {#if !coarse}
+      <!-- Click a lane, then press the key to use for it. -->
+      <div class="keys" role="group" aria-label={i18n.t('playKeys')} title={i18n.t('keysHint')}>
+        <div class="keys-head">
+          <span class="kl">{i18n.t('playKeys')}</span>
+          {#if binding !== null}<span class="kx">{i18n.t('keysPress')}</span>
+          {:else if keys.custom}<button class="kx reset" onclick={() => keys.reset()}>{i18n.t('keysReset')}</button>{/if}
+        </div>
+        <div class="caps">
+          {#each keys.codes as c, l (l)}
+            <button class="cap" class:second-hand={l === handWidth} class:on={binding === l} aria-pressed={binding === l} aria-label="{i18n.t('keysLane', { n: l + 1 })}: {keyLabel(c)}"
+              onclick={() => (binding = binding === l ? null : l)}>{binding === l ? '' : keyLabel(c)}</button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <div class="lane-choice">
       <label class="kl" for="play-lane-count">{i18n.t('laneCount')}</label>
       <select id="play-lane-count" value={lanes} onchange={handleLaneCount} disabled={transport.playing}>
@@ -1402,17 +1418,6 @@
         <Toggle on={playopts.separateHands} label={i18n.t('pianoHands')} onchange={setSeparateHands} />
       </div>
     {/if}
-    <svg class="spd" width="200" height="32" aria-label={i18n.t('speedLabel')}><SpeedControl L={speedL} /></svg>
-    <!-- quick runs and rolled chords as one press, or every note its own -->
-    <div class="exact" title={i18n.t('simplifyHint')}>
-      <span class="kl">{i18n.t('simplify')}</span>
-      <Toggle on={playopts.simplify} label={i18n.t('simplify')} onchange={setSimplify} />
-    </div>
-    <!-- the song as written, whatever is pressed -->
-    <div class="exact" title={i18n.t('exactHint')}>
-      <span class="kl">{i18n.t('exact')}</span>
-      <Toggle on={playopts.exact} label={i18n.t('exact')} onchange={setExact} />
-    </div>
     <!-- a sound of its own on a hit: off, 1, 2 or 3 (each heard as it is picked), and while one is on, its volume -->
     <div class="exact" title={i18n.t('keySoundsHint')}>
       <span class="kl">{i18n.t('keySounds')}</span>
@@ -1425,20 +1430,17 @@
         </div>
       {/if}
     </div>
-    {#if !coarse}
-      <!-- Click a lane, then press the key to use for it. -->
-      <div class="keys" role="group" aria-label={i18n.t('playKeys')} title={i18n.t('keysHint')}>
-        <span class="kl">{i18n.t('playKeys')}</span>
-        <div class="caps">
-          {#each keys.codes as c, l (l)}
-            <button class="cap" class:second-hand={l === handWidth} class:on={binding === l} aria-pressed={binding === l} aria-label="{i18n.t('keysLane', { n: l + 1 })}: {keyLabel(c)}"
-              onclick={() => (binding = binding === l ? null : l)}>{binding === l ? '' : keyLabel(c)}</button>
-          {/each}
-        </div>
-        {#if binding !== null}<span class="kx">{i18n.t('keysPress')}</span>
-        {:else if keys.custom}<button class="kx reset" onclick={() => keys.reset()}>{i18n.t('keysReset')}</button>{/if}
-      </div>
-    {/if}
+    <svg class="spd" width="200" height="32" aria-label={i18n.t('speedLabel')}><SpeedControl L={speedL} /></svg>
+    <!-- the song as written, whatever is pressed -->
+    <div class="exact" title={i18n.t('exactHint')}>
+      <span class="kl">{i18n.t('exact')}</span>
+      <Toggle on={playopts.exact} label={i18n.t('exact')} onchange={setExact} />
+    </div>
+    <!-- quick runs and rolled chords as one press, or every note its own -->
+    <div class="exact" title={i18n.t('simplifyHint')}>
+      <span class="kl">{i18n.t('simplify')}</span>
+      <Toggle on={playopts.simplify} label={i18n.t('simplify')} onchange={setSimplify} />
+    </div>
   </div>
 </div>
 
@@ -1468,17 +1470,19 @@
     background: linear-gradient(90deg, rgba(246, 249, 253, .94) 62%, rgba(246, 249, 253, 0));
     -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 64px), transparent);
   }
+  .hud:global([data-interactive]) :global(:is(button, select, label, [role="button"], [role="slider"])) { pointer-events: auto; }
   .hud.night::before { background: linear-gradient(90deg, rgba(7, 5, 9, .9) 62%, rgba(7, 5, 9, 0)); }
   .hud.compact::before { width: calc(var(--x) + 270px); }
   .hud.focused::before { display: none; }
   .hud.focused { gap: 10px; }
   .focused .prog { width: 152px; }
-  .settings { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+  .settings { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; }
   .compact .settings { gap: 10px; }
   .who[hidden], .settings[hidden] { display: none; }
   .lane-choice { position: relative; display: flex; align-items: center; gap: 12px; }
+  .lane-choice .kl { min-width: 7em; }
   .lane-choice select {
-    min-height: 27px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: 6px;
+    min-height: 27px; min-width: 64px; padding: 2px 8px; border: 1px solid var(--hair); border-radius: 6px;
     background: var(--surface); color: var(--ink); font: 700 13px/1 var(--f-sans);
   }
   .night .lane-choice select { border-radius: 0; }
@@ -1522,7 +1526,8 @@
   .spd { overflow: visible; margin-top: -6px; }
   .exact { display: flex; align-items: center; gap: 12px; margin-top: -8px; white-space: nowrap; }
   /* The center gap matches the two groups on the highway. */
-  .keys { display: flex; align-items: center; gap: 12px; margin-top: -8px; white-space: nowrap; }
+  .keys { display: grid; gap: 6px; margin-top: -4px; white-space: nowrap; }
+  .keys-head { display: flex; align-items: baseline; gap: 10px; }
   .kl { font: 700 12px/1 var(--f-sans); letter-spacing: 1.5px; color: var(--muted); }
   .caps { display: flex; gap: 3px; }
   .cap {

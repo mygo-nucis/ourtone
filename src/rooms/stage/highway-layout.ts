@@ -19,11 +19,12 @@ export function highwayLayout(bounds: { x: number; w: number }, lanes: number, m
     const rails = [{ ...bounds, laneStart: bounds.x + margin, firstLane: 0, lastLane: lanes - 1 }];
     return { rails, laneWidth: (bounds.w - 2 * margin) / lanes, frame: 0 };
   }
-  // 中缝单独预留，两侧用薄边框，把更多宽度留给每条可演奏轨道。
-  const gap = bounds.w * (compact ? .11 : .15);
-  const frame = compact ? 5 : 7, half = lanes / 2, span = (bounds.w - gap) / 2;
+  // Bring the rails inward without changing the width of either playable group.
+  const referenceGap = bounds.w * (compact ? .11 : .15);
+  const gap = referenceGap * .5;
+  const frame = compact ? 5 : 7, half = lanes / 2, span = (bounds.w - referenceGap) / 2;
   const w = span - 2 * frame, inset = margin * (compact ? .45 : .35);
-  const left = bounds.x + frame, right = left + span + gap;
+  const left = bounds.x + (referenceGap - gap) / 2 + frame, right = left + span + gap;
   const rails = [
     { x: left, w, laneStart: left + inset, firstLane: 0, lastLane: half - 1 },
     { x: right, w, laneStart: right + inset, firstLane: half, lastLane: lanes - 1 }
