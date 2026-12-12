@@ -116,9 +116,7 @@
     const highway = highwayLayout(c, lanes, margin, playopts.highwayStyle, L.compact);
     // 双键和四键仍使用整个轨道作为触控区，音符和键位字母各有尺寸上限。
     const regularLaneWidth = (c.w - 2 * margin) / DEFAULT_LANE_COUNT;
-    const markWidth = Math.min(highway.laneWidth, regularLaneWidth * 1.65);
     const legendWidth = Math.min(highway.laneWidth, regularLaneWidth * 1.15);
-    const noteSize = { w: markWidth * .86, h: Math.max(5.6 * k, markWidth * .3) };
     // the notes' top and the line start where the stage window has them (top0, hit0)
     const top0 = L.noteTop(w, nt), top = L.noteTop(c, nt), run = L.noteTop({ ...c, y: y0 }, false), hit0 = L.hitY(w), hit1 = c.y + c.h - 40 * k;
     /** the plane's width at first, as a share of its own: the window's (its labels are painted on that much, Rl) */
@@ -144,6 +142,10 @@
     if (lanes === 2) widthScale = L.compact ? .72 : .64;
     if (lanes === 4) widthScale = L.compact ? .86 : .8;
     const wideScale = layoutScale * widthScale;
+    // Keep the hit area close to the classic 6K proportions after horizontal projection.
+    // Dense layouts still cap each mark at its own lane, and the apron stays the same distance below the line.
+    const markWidth = Math.min(highway.laneWidth, regularLaneWidth / wideScale);
+    const noteSize = { w: markWidth * .86, h: Math.max(5.6 * k, regularLaneWidth * .3) };
     /* the camera's height. a phone held sideways gives the highway a short, wide place on the screen, and a whole window's
        length of floor laid into it is seen at a grazing angle: the notes and the sockets on the line lay flat, a little
        over half as tall for their width as on a monitor. so a phone's camera looks down more steeply, on a shorter floor:
@@ -873,7 +875,7 @@
         if (nt) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = `rgba(241,221,168,${.9 * (1 - e)})`; }
         else ctx.strokeStyle = `rgba(47,134,232,${1 - e})`;
         ctx.stroke();
-        if (r.big) { ctx.beginPath(); ctx.arc(x, hit, rad * .62, 0, Math.PI * 2); ctx.lineWidth = .6 * k * (1 - e); ctx.strokeStyle = nt ? `rgba(255,243,238,${.8 * (1 - e)})` : `rgba(255,255,255,${1 - e})`; ctx.stroke(); }
+        if (r.big && !nt) { ctx.beginPath(); ctx.arc(x, hit, rad * .62, 0, Math.PI * 2); ctx.lineWidth = .6 * k * (1 - e); ctx.strokeStyle = `rgba(255,255,255,${1 - e})`; ctx.stroke(); }
         ctx.globalCompositeOperation = 'source-over';
       }
       if (nt) {
