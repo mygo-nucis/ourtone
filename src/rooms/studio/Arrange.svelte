@@ -11,7 +11,7 @@
   import { studio } from '../../lib/project/studio.svelte';
   import { transport } from '../../lib/audio/transport.svelte';
   import { i18n } from '../../lib/i18n/index.svelte';
-  import { arrangeView as view, INSPECT } from './arrange.svelte';
+  import { arrangeView as view, INSPECT } from './arrange-view.svelte';
   import { rollView } from './track.svelte';
 
   /* 编曲: the track list and timeline, the mixer under them, the inspector on the right.

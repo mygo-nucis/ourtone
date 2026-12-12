@@ -29,6 +29,8 @@ export interface WindowArt {
   slim?: boolean;
   /** a phone's highway: the rim round the window (white by day, the frame by night) and the night's band thinner still */
   tight?: boolean;
+  /** 双列的外框占用预留空间，舞台窗的偏移阴影会侵入中缝。 */
+  highwayFrame?: number;
 }
 
 export function paintWindow(under: SVGSVGElement, over: SVGSVGElement | null, th: Palette, o: WindowArt) {
@@ -41,11 +43,11 @@ export function paintWindow(under: SVGSVGElement, over: SVGSVGElement | null, th
   under.append(grp);
   if (night) {
     if (sel) grp.append(S('path', { d: archD(x - 16, y - 24, PW + 32, H + 24), fill: th.orn, opacity: .12, class: 'ut-fadein' }));
-    const fr = o.tight ? 5 : 9;
+    const fr = o.highwayFrame ?? (o.tight ? 5 : 9);
     grp.append(S('path', { d: archD(x - fr, y - fr * 4 / 3, PW + 2 * fr, H + fr * 4 / 3), fill: '#0B0A0E', stroke: sel ? th.orn : th.frameStroke, 'stroke-width': sel ? 2.2 : 1.2, class: 'frame' }));
   } else {
-    grp.append(S('rect', { x: x + 7, y: y + 10, width: PW, height: H, rx: 6, fill: 'rgba(28,32,48,.13)', class: 'shade' }));
-    const wr = o.tight ? 4 : 8;
+    if (o.highwayFrame === undefined) grp.append(S('rect', { x: x + 7, y: y + 10, width: PW, height: H, rx: 6, fill: 'rgba(28,32,48,.13)', class: 'shade' }));
+    const wr = o.highwayFrame ?? (o.tight ? 4 : 8);
     grp.append(S('rect', { x: x - wr, y: y - wr, width: PW + 2 * wr, height: H + 2 * wr, rx: wr + 2, fill: '#FFFFFF' }));
   }
   const inner = S('g', { 'clip-path': clipPathD(under, shapeD(night, w)) });

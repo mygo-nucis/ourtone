@@ -12,7 +12,7 @@
   import { i18n } from '../../lib/i18n/index.svelte';
   import { meter } from './meters';
   import { pickFile, AUDIO_ACCEPT } from '../../lib/util';
-  import type { ArrangeView } from './arrange.svelte';
+  import type { ArrangeView } from './arrange-view.svelte';
   import { MOD } from './frame';
 
   /* the track list beside the timeline: instrument, name, a small meter, mute and solo; double-click a name to rename.
